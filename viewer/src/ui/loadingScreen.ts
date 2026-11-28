@@ -1,3 +1,6 @@
+import { loadWorlds, thumbnailUrl } from '../scene/loader';
+import { mountVortex } from './portalVortex';
+
 export interface LoadingScreen {
   setProgress(percent: number): void;
   remove(): void;
@@ -5,7 +8,8 @@ export interface LoadingScreen {
 
 /**
  * Full-screen title and progress bar, covering the page until `what` has loaded. `throughPortal`
- * gives arriving through a doorway its own look, so it reads as moving on, not starting over.
+ * gives arriving through a doorway its own look, so it reads as moving on, not starting over:
+ * a swirling portal with the next room seen through it, which you rush through once it has loaded.
  */
 export function mountLoadingScreen(container: HTMLElement, what = 'scene', throughPortal = false): LoadingScreen {
   const root = document.createElement('div');
@@ -24,15 +28,30 @@ export function mountLoadingScreen(container: HTMLElement, what = 'scene', throu
   status.textContent = `Loading ${what}…`;
   root.append(title, bar, status);
   container.append(root);
+  const vortex = throughPortal ? mountVortex(root, thumbnailUrl({ scene: what, name: what })) : null;
+  if (throughPortal) {
+    void loadWorlds()
+      .then((worlds) => {
+        const world = worlds.find((w) => w.scene === what);
+        if (world) title.textContent = `Entering ${world.name}`;
+      })
+      .catch(() => {}); // no worlds.json: keep the generic title
+  }
 
   return {
     setProgress: (percent) => {
       const value = Math.round(Math.min(percent, 100));
       fill.style.width = `${value}%`;
       bar.setAttribute('aria-valuenow', String(value));
+      vortex?.setProgress(value / 100);
       // The file is down at 100%, but the splats still have to be processed before they appear.
       status.textContent = value < 100 ? `Loading ${what}… ${value}%` : `Preparing ${what}…`;
     },
-    remove: () => root.remove(),
+    remove: () => {
+      if (!vortex) return root.remove();
+      root.classList.add('leaving'); // the words go first, then you rush through the portal
+      vortex.pushThrough(() => root.remove());
+    },
   };
 }
+

@@ -5,6 +5,8 @@ const LABEL_HEIGHT = 0.05; // fraction of the view: readable from across a room 
 const FONT_PX = 40;
 const PADDING_PX = 16;
 const LIFT_M = 0.2; // the label floats above the point it marks
+const GLOW_M = 0.5; // a doorway's glow, across: small enough to mark the spot, not flood the door
+const GLOW_PERIOD_MS = 2000;
 
 export interface Pins {
   update(pois: Poi[]): void;
@@ -42,14 +44,47 @@ function labelSprite(text: string): THREE.Sprite {
   return sprite;
 }
 
-/** Billboard pins with name labels at each POI position. */
+/** Soft round light, bright in the middle and fading to nothing at the edge. Shared by every doorway. */
+let glowTexture: THREE.CanvasTexture | null = null;
+function glowSprite(): THREE.Sprite {
+  if (!glowTexture) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const context = canvas.getContext('2d')!;
+    const gradient = context.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gradient.addColorStop(0, 'rgba(122, 229, 130, 1)'); // the doorway green from the minimap
+    gradient.addColorStop(0.4, 'rgba(122, 229, 130, 0.45)');
+    gradient.addColorStop(1, 'rgba(122, 229, 130, 0)');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, 64, 64);
+    glowTexture = new THREE.CanvasTexture(canvas);
+  }
+  const material = new THREE.SpriteMaterial({
+    map: glowTexture,
+    blending: THREE.AdditiveBlending,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(GLOW_M, GLOW_M, 1);
+  sprite.renderOrder = 9; // under the label
+  sprite.raycast = () => {}; // clicks go to the label, not the light around it
+  sprite.userData.glow = true;
+  // Breathes between half and full brightness so a doorway catches the eye without flashing.
+  sprite.onBeforeRender = () => {
+    material.opacity = 0.75 + 0.25 * Math.sin((performance.now() / GLOW_PERIOD_MS) * Math.PI * 2);
+  };
+  return sprite;
+}
+
+/** Billboard pins with name labels at each POI position; doorways also glow. */
 export function createPins(scene: THREE.Scene, pois: Poi[]): Pins {
   const group = new THREE.Group();
   scene.add(group);
 
   const clear = () => {
     for (const sprite of group.children as THREE.Sprite[]) {
-      sprite.material.map?.dispose();
+      if (!sprite.userData.glow) sprite.material.map?.dispose(); // the glow texture is shared
       sprite.material.dispose();
     }
     group.clear();
@@ -63,6 +98,11 @@ export function createPins(scene: THREE.Scene, pois: Poi[]): Pins {
       sprite.position.y += LIFT_M;
       sprite.userData.poi = poi;
       group.add(sprite);
+      if (poi.portal) {
+        const glow = glowSprite();
+        glow.position.fromArray(poi.position);
+        group.add(glow);
+      }
     }
   };
 

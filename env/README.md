@@ -29,15 +29,17 @@ If your card has less than 12 GB, run the pipeline in a notebook and bring the s
 1. **Kaggle (free T4, 15 GB): start here.** Takes up to 101 keyframes.
 2. **Colab Pro (A100): for a sharper result.** Takes up to 400 keyframes.
 
-`setup_wsl.sh` needs conda, so in the notebook install with pip instead, keeping the notebook's own PyTorch. Set `TORCH_CUDA_ARCH_LIST` to `7.5` on a T4 or `8.0` on an A100:
+`setup_wsl.sh` needs conda, so in the notebook install with pip instead. Keep the notebook's own PyTorch: without the `-c keep_torch.txt` constraint, a dependency pulls the newest PyTorch from PyPI, built for a newer driver than the notebook has.
 
 ```bash
 git clone https://github.com/SoloBeing/AtomSpace.git && cd AtomSpace
-pip install "mapanything @ git+https://github.com/facebookresearch/map-anything@3d10cf7a3016fc0f9bb13a071ee66c47b10be0d9" "pycolmap==4.2.1"
-TORCH_CUDA_ARCH_LIST=7.5 MAX_JOBS=2 pip install --no-build-isolation git+https://github.com/nerfstudio-project/gsplat.git@v1.5.3
-pip install -e pipeline
+pip freeze | grep -iE '^(torch|torchvision)==' > keep_torch.txt
+pip install -c keep_torch.txt "mapanything @ git+https://github.com/facebookresearch/map-anything@3d10cf7a3016fc0f9bb13a071ee66c47b10be0d9" pycolmap==4.2.1 gsplat==1.5.3 plyfile ninja
+pip install -c keep_torch.txt -e pipeline
 atomspace run myroom path/to/video.mp4   # the keyframe limit follows the notebook's GPU
 ```
+
+gsplat compiles its CUDA kernels the first time `splat` runs, which takes about 5 minutes with no output.
 
 Then download `scenes/myroom/` and carry on locally with `atomspace scale`, `navmesh` and `bundle`.
 

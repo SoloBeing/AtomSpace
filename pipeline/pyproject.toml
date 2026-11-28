@@ -12,7 +12,7 @@ dependencies = [
     "numpy",
     "scipy",
     "pillow",
-    # Same package dust3r requires; installing the -headless variant too would clobber cv2.
+    # Not the -headless variant: having both installed clobbers cv2.
     "opencv-python",
     "mapbox-earcut",
     "jsonschema",

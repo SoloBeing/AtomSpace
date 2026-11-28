@@ -35,7 +35,7 @@ def test_similarity_recovers_scale_rotation_shift():
 
 def test_reconstruct_refuses_a_small_gpu(monkeypatch, tmp_path):
     monkeypatch.setattr(mapanything_sfm, "vram_gib", lambda: 3.7)
-    with pytest.raises(RuntimeError, match="kaggle_reconstruct.ipynb"):
+    with pytest.raises(RuntimeError, match="Kaggle T4"):
         mapanything_sfm.reconstruct([tmp_path / "00001.jpg"], tmp_path / "ba")
 
 

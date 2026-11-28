@@ -9,10 +9,6 @@ __pycache__/
 viewer/node_modules/
 viewer/dist/
 
-# Model weights (old MASt3R checkpoints; MapAnything uses the Hugging Face cache)
-checkpoints/*
-!checkpoints/.gitkeep
-
 # Third-party build artifacts
 third_party/_build/
 

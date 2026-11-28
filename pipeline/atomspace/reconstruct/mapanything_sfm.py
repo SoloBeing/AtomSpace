@@ -35,7 +35,8 @@ def reconstruct(frames: list[Path], work_dir: Path) -> Reconstruction:
     if vram is not None and vram < MIN_VRAM_GIB:
         raise RuntimeError(
             f"Reconstruct needs a GPU with at least 12 GB (this one has {vram:.1f} GiB). Run it on a free "
-            "Kaggle T4 with env/kaggle_reconstruct.ipynb, then continue here with `atomspace splat`."
+            "Kaggle T4 first (up to 101 keyframes), or on a Colab Pro A100 for a sharper 400-keyframe run; "
+            "see 'Reconstruct on a cloud GPU' in env/README.md."
         )
     names, c2w, K_model, model_hw, points, colors = infer(frames)
     W, H = Image.open(frames[0]).size

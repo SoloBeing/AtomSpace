@@ -21,7 +21,8 @@ class Profile:
 # Thresholds sit slightly under the marketed size: an "8 GB" card reports ~7.6-8.0 GiB.
 # Keyframes are what MapAnything can take on the card: 101 views peaked at 8.7-11.2 GiB on a T4 and
 # 200 ran out of memory there. Below 12 GB reconstruct runs on Kaggle, so ingest keeps 101 for a T4.
-# shortcut: 200 and 400 are scaled from the T4 run, untested; measure on a 24 GB / A100 card.
+# 400 views peaked at 28.3 GiB on an A100 80 GB.
+# shortcut: 200 is scaled from the T4 run, untested; measure on a 24 GB card.
 PROFILES: dict[str, Profile] = {
     p.name: p
     for p in (

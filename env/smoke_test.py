@@ -57,7 +57,7 @@ def check_reconstruct():
     from atomspace.reconstruct.mapanything_sfm import MIN_VRAM_GIB
 
     vram = torch.cuda.get_device_properties(0).total_memory / 1024**3
-    where = "here" if vram >= MIN_VRAM_GIB else "on Kaggle (env/kaggle_reconstruct.ipynb): this card is too small"
+    where = "here" if vram >= MIN_VRAM_GIB else "on Kaggle or Colab Pro (see env/README.md): this card is too small"
     print(f"Recon    : MapAnything + pycolmap {pycolmap.__version__} installed; reconstruct runs {where}")
 
 

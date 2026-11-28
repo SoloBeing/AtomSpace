@@ -104,8 +104,10 @@ def _fast_candidates(recording, source: Path, candidates_dir: Path, meta, cfg):
         raise RuntimeError(
             f"This recording carries a {meta.rotation_deg} degree rotation flag, which ffmpeg "
             "applies to the extracted frames while odometry.csv's intrinsics and the depth maps "
-            "stay in the sensor's own orientation, so the two would no longer line up. Use the "
-            "plain-video track for this capture, which handles rotation correctly."
+            "stay in the sensor's own orientation, so the two would no longer line up. To use "
+            "this capture anyway, copy its rgb.mp4 into an empty folder and ingest that: "
+            "without the sidecars beside it the plain-video track takes over, which handles "
+            "rotation correctly but gets no benefit from the sensor."
         )
     stride = stride_for(meta.fps, cfg.extract_fps)
     pairs = extract_strided_frames(source, candidates_dir, stride, cfg.max_frame_side)

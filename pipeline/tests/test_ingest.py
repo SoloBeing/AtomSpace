@@ -206,3 +206,23 @@ def test_an_ffmpeg_too_old_for_fps_mode_is_diagnosed(tmp_path, monkeypatch):
     monkeypatch.setattr(slice_module.subprocess, "run", lambda *a, **kw: Failed())
     with pytest.raises(RuntimeError, match="ffmpeg 5"):
         extract_strided_frames(tmp_path / "x.mp4", tmp_path / "out", stride=5, max_side=1920)
+
+
+@needs_ffprobe
+def test_the_rotation_refusal_gives_advice_that_works(tmp_path):
+    """The refusal used to say "use the plain-video track", which is unreachable: pointing at
+    the folder re-routes FAST on the sidecars, and pointing at the video inside it hits the
+    other refusal. Copying the video out is the thing that actually works, so that is what it
+    now says - and this proves the escape route exists."""
+    recording = _recording(tmp_path, rotate=90)
+    with pytest.raises(RuntimeError, match="copy"):
+        ingest.run(recording, ScenePaths(tmp_path / "refused"), max_keyframes=150)
+
+    alone = tmp_path / "video-only"
+    alone.mkdir()
+    shutil.copy2(recording / "rgb.mp4", alone / "rgb.mp4")
+
+    paths = ScenePaths(tmp_path / "scenes" / "rotated")
+    ingest.run(alone / "rgb.mp4", paths, max_keyframes=150)
+
+    assert json.loads(paths.ingest_meta.read_text())["track"] == "fallback"

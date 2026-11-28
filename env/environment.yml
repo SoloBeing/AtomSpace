@@ -6,5 +6,5 @@ dependencies:
   - python=3.11
   - pip
   - cmake
-  - ffmpeg
+  - ffmpeg>=5  # -fps_mode, which the sensor track needs for exact frame indexing
   - cuda-toolkit=12.8

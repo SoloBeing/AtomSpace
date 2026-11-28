@@ -1,4 +1,5 @@
 import json
+from dataclasses import asdict
 
 import numpy as np
 import pytest
@@ -6,6 +7,7 @@ from PIL import Image
 
 from atomspace.config import ScenePaths
 from atomspace.reconstruct import mapanything_sfm
+from atomspace.reconstruct.mapanything_sfm import BAStats, camera_seed
 from atomspace.reconstruct.export import Reconstruction, read_ply, write_reconstruction
 from atomspace.reconstruct.mapanything_sfm import similarity, to_frame_pixels
 
@@ -78,3 +80,32 @@ def test_write_reconstruction(tmp_path):
     assert not paths.navmesh.exists()
     assert not paths.pois.exists()
     assert "hand-made" in paths.pois.with_name("pois.old.json").read_text()
+
+
+def test_camera_seed_keeps_measured_intrinsics_fixed():
+    """ARKit measures the principal point per frame. The vision path's shared camera would
+    substitute the image centre and refine a focal length we were handed, bending geometry at
+    the frame edges exactly where the sensor's reach is already weakest."""
+    K = np.array([[1500.0, 0, 940.0], [0, 1500.0, 700.0], [0, 0, 1]])
+
+    seed = camera_seed(np.repeat(K[None], 3, axis=0), f0=1500.0, frame_size=(1920, 1440))
+
+    assert seed.camera_mode == "PER_IMAGE"
+    assert not seed.refine_focal_length
+    assert not seed.refine_principal_point
+    assert "940" in seed.camera_params and "700" in seed.camera_params
+
+
+def test_camera_seed_is_unchanged_for_the_vision_path():
+    seed = camera_seed(None, f0=1500.0, frame_size=(1920, 1440))
+
+    assert seed.camera_mode == "SINGLE"
+    assert seed.refine_focal_length
+    assert not seed.refine_principal_point
+    assert seed.camera_params == "1500.0,1500.0,960.0,720.0"
+
+
+def test_ba_stats_round_trip():
+    stats = BAStats(shift_median_m=0.01, shift_max_m=0.04, frame_scale=1.002,
+                    views_held=98, views_total=101)
+    assert json.loads(json.dumps(asdict(stats)))["frame_scale"] == 1.002

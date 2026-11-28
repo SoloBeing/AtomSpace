@@ -1,6 +1,7 @@
 import os
 import shutil
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -45,7 +46,7 @@ def reconstruct(frames: list[Path], work_dir: Path) -> Reconstruction:
     shutil.rmtree(work_dir, ignore_errors=True)
     work_dir.mkdir(parents=True)
     try:
-        c2w, K = bundle_adjust(frames[0].parent, names, c2w, K, (W, H), work_dir)
+        c2w, K, _ = bundle_adjust(frames[0].parent, names, c2w, K, (W, H), work_dir)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
     return Reconstruction(names, K, c2w, points, colors)
@@ -121,8 +122,55 @@ def to_frame_pixels(K: np.ndarray, model_hw: tuple[int, int], frame_size: tuple[
     return out
 
 
+@dataclass(frozen=True)
+class BAStats:
+    """What bundle adjustment did, for a caller that can judge it.
+
+    On the vision path these are diagnostics. On the sensor track the input poses are
+    measured truth, so `shift_median_m` says how far BA disagreed with the device, and
+    `frame_scale` is the only number that can see BA's triangulated geometry disagreeing
+    about the size of the room — the remap divides it out, so without it a mis-sized scene
+    would still be stamped metric.
+    """
+
+    shift_median_m: float
+    shift_max_m: float
+    frame_scale: float
+    views_held: int
+    views_total: int
+
+
+@dataclass(frozen=True)
+class CameraSeed:
+    """How COLMAP's cameras are set up before triangulation."""
+
+    camera_mode: str  # "SINGLE" or "PER_IMAGE"
+    camera_params: str
+    refine_focal_length: bool
+    refine_principal_point: bool
+
+
+def camera_seed(intrinsics, f0: float, frame_size: tuple[int, int]) -> CameraSeed:
+    """One shared camera to be refined, or per-image cameras held exactly as measured.
+
+    The vision path has only MapAnything's estimate, so it shares one camera across the video
+    (one phone, one lens) and lets BA refine the focal. A sensor capture carries ARKit's own
+    per-frame intrinsics: refining those would re-solve a measurement, and sharing them would
+    replace a measured principal point with the image centre, which bends the reprojections
+    toward the frame edges without anything downstream noticing.
+    """
+    W, H = frame_size
+    if intrinsics is None:
+        return CameraSeed("SINGLE", f"{f0},{f0},{W / 2},{H / 2}", True, False)
+    K = intrinsics[0]
+    params = f"{K[0, 0]},{K[1, 1]},{K[0, 2]},{K[1, 2]}"
+    return CameraSeed("PER_IMAGE", params, False, False)
+
+
 def bundle_adjust(frames_dir: Path, names: list[str], c2w: np.ndarray, K: np.ndarray,
-                  frame_size: tuple[int, int], work_dir: Path) -> tuple[np.ndarray, np.ndarray]:
+                  frame_size: tuple[int, int], work_dir: Path,
+                  fixed_intrinsics: np.ndarray | None = None
+                  ) -> tuple[np.ndarray, np.ndarray, BAStats]:
     """SIFT + exhaustive matching, then triangulation with MapAnything's poses held fixed, so matches
     that disagree with them (repeated desks) fail to triangulate, which is what broke plain COLMAP.
     Then BA of poses and ONE shared focal (one phone video = one lens), robust loss, loose to tight.
@@ -135,11 +183,13 @@ def bundle_adjust(frames_dir: Path, names: list[str], c2w: np.ndarray, K: np.nda
     f0 = float(np.median(K[:, 0, 0]))
     db_path = work_dir / "database.db"
     t = time.monotonic()
+    seed = camera_seed(fixed_intrinsics, f0, frame_size)
     ext = p.FeatureExtractionOptions()
     ext.sift.peak_threshold = SIFT_PEAK_THRESHOLD
-    p.extract_features(db_path, frames_dir, image_names=names, camera_mode=p.CameraMode.SINGLE,
+    p.extract_features(db_path, frames_dir, image_names=names,
+                       camera_mode=getattr(p.CameraMode, seed.camera_mode),
                        reader_options=p.ImageReaderOptions(camera_model="PINHOLE",
-                                                           camera_params=f"{f0},{f0},{W / 2},{H / 2}"),
+                                                           camera_params=seed.camera_params),
                        extraction_options=ext)
     p.match_exhaustive(db_path)
     print(f"BA: features and matches in {time.monotonic() - t:.0f} s", flush=True)
@@ -153,7 +203,8 @@ def bundle_adjust(frames_dir: Path, names: list[str], c2w: np.ndarray, K: np.nda
         rec.add_image_with_trivial_frame(im, p.Rigid3d(np.linalg.inv(c2w[index[im.name]])[:3, :4]))
     db.close()
 
-    opts = p.BundleAdjustmentOptions(refine_focal_length=True, refine_principal_point=False,
+    opts = p.BundleAdjustmentOptions(refine_focal_length=seed.refine_focal_length,
+                                     refine_principal_point=seed.refine_principal_point,
                                      refine_extra_params=False, print_summary=False)
     opts.ceres.loss_function_type = p.LossFunctionType.CAUCHY
     for rnd, thr in enumerate(THRESHOLDS_PX, 1):
@@ -189,8 +240,13 @@ def bundle_adjust(frames_dir: Path, names: list[str], c2w: np.ndarray, K: np.nda
     fx, fy = (float(v) for v in cam.params[:2])
     print(f"BA: focal {fx:.1f}/{fy:.1f} px, {held.sum()}/{len(names)} views held (min {obs.min()} points), "
           f"camera shift median {np.median(moved):.3f} max {moved.max():.3f}, frame scale {s:.3f}", flush=True)
+    stats = BAStats(shift_median_m=float(np.median(moved)), shift_max_m=float(moved.max()),
+                    frame_scale=float(s), views_held=int(held.sum()), views_total=len(names))
+    if fixed_intrinsics is not None:
+        # They were measured and held fixed; COLMAP has nothing to tell us about them.
+        return out, fixed_intrinsics, stats
     K_out = np.array([[fx, 0, W / 2], [0, fy, H / 2], [0, 0, 1]])
-    return out, np.repeat(K_out[None], len(names), axis=0)
+    return out, np.repeat(K_out[None], len(names), axis=0), stats
 
 
 def similarity(src: np.ndarray, dst: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:

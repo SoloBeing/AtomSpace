@@ -28,7 +28,8 @@ MapAnything removes the wall. It accepts, per view, any combination of:
 | `is_metric_scale` | (1,) | |
 
 Two constraints: if any view carries `camera_poses` the first view must too, and `depth_z`
-requires `intrinsics`. Inputs are selected at inference with the `ignore_*` family
+requires `intrinsics`. `img` and `data_norm_type` are required on every view, and no key
+outside the allowed set may be present. Inputs are selected at inference with the `ignore_*` family
 (`ignore_calibration_inputs`, `ignore_depth_inputs`, `ignore_pose_inputs`, …), all defaulting
 to False, so provided inputs are used by default.
 
@@ -240,6 +241,32 @@ deleted, so the "no report" fallback has no caller and should go.
 unchanged from the previous design — but its band width now follows the upstream
 `INLIER_DIST_M` of 0.05, so `MIN_BAND_SHARE` needs re-checking against that.
 
+**Unmeasured depth is passed as zero, and the model is built for it.** Read from
+`mapanything/models/mapanything/model.py`, three things settle this. The model defines
+validity as `valid_pixel_mask = depth_for_curr_view_input > 0`. Its training-time
+sparsification simulates sparse sensors by *setting valid pixels to zero*, so it has been
+trained on depth maps full of zeros meaning "not measured". And it normalises with
+`normalize_depth_using_non_zero_pixels`, which ignores them.
+
+Zero is therefore the supported sentinel, and there is no input mask key to use instead —
+`ALLOWED_VIEW_KEYS` is `img, data_norm_type, depth_z, ray_directions, intrinsics,
+camera_poses, is_metric_scale, true_shape, idx, instance`, and `non_ambiguous_mask` is an
+*output*, not an input. NaN must never be passed: `preprocess_input_views_for_inference`
+converts `depth_z` to `depth_along_ray` through `torch.norm`, which would propagate it.
+
+This suits the sensor exactly. `read_depth_m` already yields 0 where ARKit measured nothing,
+confidence-0 and beyond-range pixels are zeroed by the same filter the unprojection uses, and
+sparse depth with holes is the regime the model was trained for rather than a degraded case.
+
+**Nothing is rescaled for us; every input is pre-matched to the image.**
+`preprocess_input_views_for_inference` performs no resizing whatsoever. It reads
+`height, width = view["img"].shape[-2:]` and builds ray directions from `intrinsics` at that
+size, then converts `depth_z` against those rays. So `img`, `intrinsics` and `depth_z` must
+already agree on resolution before the call, and `scale_intrinsics` is applied by us, on the
+way in. `img` is a normalised tensor, and `data_norm_type` is required alongside it — both as
+`mapanything.utils.image.load_images` produces them, which is the sensor track's starting
+point for the image half of each view.
+
 **Lens distortion is ignored, deliberately.** `odometry.csv` carries
 `distortion_center_x/y` and a recording may hold a `distortion/` folder, and none of it is
 used: MapAnything's `intrinsics` is strict pinhole, COLMAP is seeded `PINHOLE`, and ARKit's
@@ -264,15 +291,9 @@ thinning at an absolute size, so the function moves somewhere shared.
 
 ### Left to the builder
 
-- Whether invalid depth is signalled to MapAnything as 0, NaN, or a mask, and how it reacts.
-  Confidence-0 and beyond-range pixels must not be presented as measurements. **Verify against
-  the model before trusting any output**; this is the one input detail the documentation does
-  not pin down.
-- Whether `preprocess_inputs` rescales `intrinsics` and `depth_z` along with `img`, or expects
-  them pre-matched to the model's input resolution. Determines where `scale_intrinsics` is
-  applied. **Verify against the model**, like the invalid-depth question above.
-- How to resample 256x192 depth to the keyframe resolution without inventing measurements at
-  the edges of valid regions.
+- How to resample 256x192 depth up to the model's input resolution without inventing
+  measurements at the edges of valid regions. Nearest-neighbour keeps zeros zero and invents
+  nothing; anything smoother will bleed measured depth into unmeasured pixels.
 - The camera-shift, frame-scale and cloud-agreement thresholds that trip the gate.
 - Voxel size for the merged cloud, in metres.
 - Whether `min_blocked_points` (4) suits a LiDAR-dense cloud; upstream flags it as tuned for a
@@ -319,7 +340,8 @@ Everything below runs without a GPU, alongside the existing CPU suite.
 - ARKit → OpenCV conversion, against hand-computed matrices.
 - Depth unprojection against a synthetic plane, including the intrinsics rescale. This is the
   test that guards the top anti-goal; it must be mutation-checked, not merely written.
-- Confidence filtering, and the resampling of depth to keyframe resolution.
+- Confidence filtering, and the resampling of depth to the model's resolution: unmeasured
+  pixels arrive as zero, never NaN, and resampling never turns a zero into a measurement.
 - View construction: every view carries exactly the keys MapAnything accepts, the first view
   carries `camera_poses` (its stated constraint), and `depth_z` is never present without
   `intrinsics`.
@@ -331,6 +353,13 @@ Everything below runs without a GPU, alongside the existing CPU suite.
   and the vision path's call is unchanged.
 
 `test/strayroom/` carries over unchanged.
+
+**What still needs a GPU.** The two input-semantics questions this design originally deferred
+to a GPU session are answered above, from MapAnything's own source, so the build does not wait
+on hardware. What remains for the GPU are the three gate thresholds — camera shift, frame
+scale, cloud agreement — which are guesses until a real reconstruction calibrates them, and
+the keyframe budget, which was measured images-only. Those ship as marked defaults and are
+tuned in the same session as the first real capture.
 
 **A real capture is required before this is called done.** The synthetic fixture is consistent
 by construction and cannot confirm the pose convention, the index correspondence, or that the

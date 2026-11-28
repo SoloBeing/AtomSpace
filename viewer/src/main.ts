@@ -63,7 +63,16 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   const portalPrompt = mountPortalPrompt(app, touch, (poi) => location.assign(portalUrl(poi, params)));
   let search = createPoiSearch(bundle.pois);
   const pathfinder = bundle.navmesh ? new Pathfinder(bundle.navmesh) : null;
-  const minimap = bundle.navmesh ? mountMinimap(app, bundle.navmesh, bundle.pois, touch) : null;
+  const plan = bundle.manifest.topview;
+  const minimap = bundle.navmesh
+    ? mountMinimap(
+        app,
+        bundle.navmesh,
+        bundle.pois,
+        touch,
+        plan ? { url: `${bundle.baseUrl}/${plan.file}`, bounds: plan.bounds_xz } : null,
+      )
+    : null;
   if (minimap) viewer.onFrame(() => minimap.draw(viewer.camera));
   const ribbon = createRouteLine(viewer.scene);
   // Cancelling stops the route, which hides the banner.

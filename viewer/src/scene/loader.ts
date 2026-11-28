@@ -13,6 +13,8 @@ export interface Manifest {
     reference?: { a: Vec3; b: Vec3; distance_m: number };
   };
   files: { splat: string; navmesh: string | null; pois: string };
+  /** Plan view for the minimap; bounds are [min_x, min_z, max_x, max_z] in world metres. */
+  topview?: { file: string; bounds_xz: [number, number, number, number] };
 }
 
 export interface Navmesh {

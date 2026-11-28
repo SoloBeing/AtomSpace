@@ -1,21 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { fitMap } from './minimap';
+import { centredOn } from './minimap';
 
-describe('fitMap', () => {
-  // A 4 m (x) by 2 m (z) floor in a 100 px map with 10 px margins: 20 px per metre.
-  const toMap = fitMap([[-2, 0, 1], [2, 0, 1], [2, 0, 3], [-2, 0, 3]], 100, 10);
+describe('centredOn', () => {
+  // You stand at (3, -2) on a 100 px map at 10 px per metre.
+  const toMap = centredOn(3, -2, 10, 100);
 
-  it('fits the longer side between the margins', () => {
-    expect(toMap(-2, 2)[0]).toBeCloseTo(10);
-    expect(toMap(2, 2)[0]).toBeCloseTo(90);
+  it('puts you in the middle', () => {
+    expect(toMap(3, -2)).toEqual([50, 50]);
   });
 
-  it('keeps the aspect and centres the shorter side', () => {
-    expect(toMap(0, 1)[1]).toBeCloseTo(30);
-    expect(toMap(0, 3)[1]).toBeCloseTo(70);
+  it('draws north-up: a metre further along -z is 10 px higher', () => {
+    expect(toMap(3, -3)).toEqual([50, 40]);
   });
 
-  it('draws north-up: further along -z is higher on the map', () => {
-    expect(toMap(0, 1)[1]).toBeLessThan(toMap(0, 3)[1]);
+  it('draws east to the right: a metre along +x is 10 px right', () => {
+    expect(toMap(4, -2)).toEqual([60, 50]);
   });
 });

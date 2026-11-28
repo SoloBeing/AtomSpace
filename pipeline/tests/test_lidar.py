@@ -1,7 +1,11 @@
 import numpy as np
 import pytest
+from PIL import Image
 from scipy.spatial.transform import Rotation
 
+from pathlib import Path
+
+from atomspace.ingest.stray import read_confidence, read_depth_m, read_odometry
 from atomspace.reconstruct.lidar import (
     depth_for_model, sample_colors, scale_intrinsics, unproject,
 )
@@ -152,3 +156,33 @@ def test_depth_for_model_can_keep_medium_confidence_only():
     confidence = np.array([[0, 1], [2, 2]], np.uint8)
     assert (depth_for_model(depth, confidence, (2, 2), min_confidence=1) > 0).sum() == 3
     assert (depth_for_model(depth, confidence, (2, 2), min_confidence=2) > 0).sum() == 2
+
+
+FIXTURE = Path(__file__).resolve().parents[2] / "test" / "strayroom"
+
+
+@pytest.mark.skipif(not FIXTURE.is_dir(), reason="fixture not generated")
+def test_the_fixture_unprojects_to_a_box_room():
+    """The fixture room is 4 x 3 x 2.6 m. Recovering those three numbers from millimetre
+    depth at a seventh of the colour resolution exercises the whole arithmetic chain:
+    the intrinsics rescale, its pixel-centre term, and the ARKit pose convention. Get any of
+    them wrong and the box comes out the wrong size while still looking like a room."""
+    odometry = read_odometry(FIXTURE / "raw" / "odometry.csv")
+    frames = sorted((FIXTURE / "frames").glob("*.jpg"))
+    colour_size = Image.open(frames[0]).size
+
+    points = []
+    for frame in frames:
+        index = int(frame.stem)
+        depth = read_depth_m(FIXTURE / "raw" / "depth" / f"{index:06d}.png")
+        confidence = read_confidence(FIXTURE / "raw" / "confidence" / f"{index:06d}.png")
+        row = int(np.flatnonzero(odometry.frames == index)[0])
+        K_depth = scale_intrinsics(
+            odometry.intrinsics[row], colour_size, (depth.shape[1], depth.shape[0])
+        )
+        points.append(unproject(depth, confidence, K_depth, odometry.cam_to_world[row]))
+    cloud = np.concatenate(points)
+
+    extent = cloud.max(axis=0) - cloud.min(axis=0)
+    np.testing.assert_allclose(sorted(extent), [2.6, 3.0, 4.0], atol=0.05)
+    assert cloud[:, 1].min() == pytest.approx(0.0, abs=0.03)  # floor at y = 0

@@ -122,6 +122,10 @@ class ScenePaths:
     def pois(self) -> Path:
         return self.bundle / "pois.json"
 
+    @property
+    def topview(self) -> Path:
+        return self.bundle / "topview.png"
+
     def ensure(self) -> None:
         for d in (self.raw, self.frames, self.recon, self.logs, self.bundle):
             d.mkdir(parents=True, exist_ok=True)

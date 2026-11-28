@@ -49,6 +49,22 @@
         "navmesh": { "type": ["string", "null"], "description": "null until the scene has a metric scale." },
         "pois": { "type": "string" }
       }
+    },
+    "topview": {
+      "description": "Plan view for the minimap, written with the navmesh: the room from above, north-up (row 0 = min z).",
+      "type": "object",
+      "required": ["file", "bounds_xz"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string", "description": "Relative to the bundle folder." },
+        "bounds_xz": {
+          "description": "[min_x, min_z, max_x, max_z] in world metres covered by the image.",
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 4,
+          "maxItems": 4
+        }
+      }
     }
   },
   "$defs": {

@@ -1,11 +1,14 @@
 import json
 from datetime import datetime, timezone
 
+import cv2
 import jsonschema
 import numpy as np
 
 from .config import SCHEMAS_DIR, ScenePaths
 from .navmesh.floor import FloorPlane, camera_poses, world_from_floor
+from .navmesh.topview import render_topview
+from .reconstruct.export import read_ply
 from .reconstruct.scale import load_reference, metric_factor
 
 IDENTITY = [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0]
@@ -68,6 +71,18 @@ def run(paths: ScenePaths) -> None:
             "pois": paths.pois.name,
         },
     }
+    if has_navmesh and paths.world.exists():
+        manifest["topview"] = _write_topview(paths, world_from_recon)
     _validate("manifest", manifest)
     paths.manifest.write_text(json.dumps(manifest, indent=2))
     print(f"Bundle ready: {paths.bundle}")
+
+
+def _write_topview(paths: ScenePaths, world_from_recon: list[float]) -> dict:
+    """The minimap's plan view: the dense points from above, in the navmesh's world space."""
+    points, _ = read_ply(paths.dense_points)
+    world = np.array(world_from_recon).reshape(4, 4).T  # stored column-major
+    points_world = points.astype(np.float64) @ world[:3, :3].T + world[:3, 3]
+    image, bounds = render_topview(points_world)
+    cv2.imwrite(str(paths.topview), cv2.cvtColor(image, cv2.COLOR_RGBA2BGRA))
+    return {"file": paths.topview.name, "bounds_xz": bounds}

@@ -245,6 +245,7 @@ def test_run_end_to_end_from_recon_space(tmp_path):
     manifest = json.loads(paths.manifest.read_text())
     assert manifest["files"]["navmesh"] == "navmesh.json"
     assert manifest["scale"]["factor"] == 2.0
+    assert manifest["topview"]["file"] == "topview.png" and paths.topview.exists()
 
     world_from_recon = np.array(manifest["world_from_recon"]).reshape(4, 4).T
     homogeneous = np.c_[recon_points, np.ones(len(recon_points))]
@@ -258,3 +259,50 @@ def test_run_end_to_end_from_recon_space(tmp_path):
     assert np.all(vertices[:, 1] == 0)
     triangles = np.array([p["v"] for p in mesh["polygons"]])
     _assert_margin_is_tight(vertices, triangles)
+
+
+
+def test_topview_colours_floor_furniture_and_walls_by_height():
+    from atomspace.navmesh.topview import CELL_M, FLOOR, FURNITURE, WALL, render_topview
+
+    room = np.vstack([
+        _floor(0, 4, 0, 3),
+        _box(1.5, 2.5, 1, 2, top=0.8),  # a desk in the middle
+        _box(0, 4, 0, 0.1, top=2.1),  # a wall along the near edge, under a 2.8 m ceiling
+        _floor(0, 4, 0, 3) + [0, 2.8, 0],  # the ceiling: must not paint over everything
+    ])
+
+    image, (min_x, min_z, _, _) = render_topview(room)
+
+    def at(x, z):
+        return tuple(image[int((z - min_z) / CELL_M), int((x - min_x) / CELL_M)])
+
+    assert at(2.0, 1.5) == FURNITURE
+    assert at(0.7, 2.5) == FLOOR
+    assert at(2.0, 0.05) == WALL
+
+
+def test_topview_ignores_specks_and_leaves_the_outside_clear():
+    from atomspace.navmesh.topview import CELL_M, FLOOR, NOTHING, render_topview
+
+    floor = np.vstack([_floor(0, 2, 0, 1), _floor(2.5, 4, 0, 1)])  # two patches with a 0.5 m gap
+    speck = np.array([[1.0, 0.9, 0.5]] * 2)  # a couple of floating points: haze, not furniture
+
+    image, (min_x, min_z, _, _) = render_topview(np.vstack([floor, speck]))
+
+    row = int((0.5 - min_z) / CELL_M)
+    assert tuple(image[row, int((1.0 - min_x) / CELL_M)]) == FLOOR
+    assert tuple(image[row, int((2.25 - min_x) / CELL_M)]) == NOTHING
+
+
+def test_topview_fills_unseen_floor_inside_the_room():
+    from atomspace.navmesh.topview import CELL_M, FLOOR, NOTHING, render_topview
+
+    room = np.vstack([_box(-0.1, 4.1, -0.1, 0, top=2.1), _box(-0.1, 4.1, 3, 3.1, top=2.1),
+                      _box(-0.1, 0, 0, 3, top=2.1), _box(4, 4.1, 0, 3, top=2.1),
+                      _floor(0, 4, 0, 1)])  # the far two metres of floor were never seen
+
+    image, (min_x, min_z, _, _) = render_topview(room)
+
+    assert tuple(image[int((2.0 - min_z) / CELL_M), int((2.0 - min_x) / CELL_M)]) == FLOOR
+    assert tuple(image[0, 0]) in (NOTHING, (190, 198, 208, 255))  # a corner is wall or outside, never filled

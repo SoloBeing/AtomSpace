@@ -105,3 +105,23 @@ export async function loadScene(name: string): Promise<SceneBundle> {
   ]);
   return { baseUrl, manifest, navmesh, pois: poisFile.pois, splatUrl: `${baseUrl}/${manifest.files.splat}` };
 }
+
+/** Every file in a scene's bundle that the viewer loads, relative to the bundle folder. */
+export function bundleFiles(manifest: Manifest): string[] {
+  const { splat, navmesh, pois } = manifest.files;
+  return [splat, navmesh, pois, manifest.topview?.file, 'thumbnail.jpg'].filter((f): f is string => !!f);
+}
+
+/**
+ * Downloads a scene into the browser's cache, one file at a time at low priority, so walking into it
+ * later skips the download. Missing files and network errors are ignored: it's only a head start.
+ */
+export async function prefetchScene(name: string): Promise<void> {
+  const baseUrl = `${SCENES_BASE_URL}/${encodeURIComponent(name)}/bundle`;
+  const manifest = await fetchJson<Manifest>(`${baseUrl}/manifest.json`);
+  for (const file of bundleFiles(manifest)) {
+    await fetch(`${baseUrl}/${file}`, { priority: 'low' } as RequestInit)
+      .then((res) => res.arrayBuffer())
+      .catch(() => {});
+  }
+}

@@ -68,3 +68,8 @@ export function mountPortalPrompt(container: HTMLElement, touch: boolean, onEnte
     },
   };
 }
+
+/** The scenes this scene's doorways lead to, each once. */
+export function portalScenes(pois: Poi[]): string[] {
+  return [...new Set(pois.flatMap((poi) => (poi.portal ? [poi.portal.scene] : [])))];
+}

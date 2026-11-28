@@ -39,5 +39,13 @@ def metric_factor(paths: ScenePaths) -> tuple[float, str] | None:
     if paths.scale.exists():
         return load_reference(paths.scale).factor(), "user"
     if paths.ingest_meta.exists() and json.loads(paths.ingest_meta.read_text())["track"] == Track.FAST.value:
+        # The sensor track is metric because ARKit's poses are, but only if that stage was
+        # satisfied with the reconstruction: when bundle adjustment disagrees with the device
+        # about where the cameras were or how large the room is, its report downgrades the
+        # scene rather than let a navmesh be carved from geometry measured as suspect. No
+        # report at all means the stage did not finish.
+        report = paths.logs / "sensor_track.json"
+        if not report.exists() or json.loads(report.read_text()).get("scale_source") != "sensor":
+            return None
         return 1.0, "sensor"
     return None

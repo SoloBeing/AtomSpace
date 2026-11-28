@@ -110,6 +110,78 @@ def infer(frames: list[Path]):
     return [f.name for f in frames], c2w, K, model_hw, points.astype(np.float32), colors
 
 
+def reconstruct_from_views(views, frames: list[Path], work_dir: Path,
+                           cam_to_world: np.ndarray) -> tuple[Reconstruction, "BAStats"]:
+    """The sensor track's reconstruction: MapAnything on views that already carry the device's
+    poses, intrinsics and depth, then bundle adjustment with those intrinsics held fixed.
+
+    Unlike the images-only path, nothing here has to be solved from scratch — the model is
+    completing what the sensor could not reach. `cam_to_world` is the device's own poses, used
+    to seed bundle adjustment and to measure how far it moved them.
+    """
+    vram = vram_gib()
+    if vram is not None and vram < MIN_VRAM_GIB:
+        raise RuntimeError(
+            f"Reconstruct needs a GPU with at least 12 GB (this one has {vram:.1f} GiB). Run it on a free "
+            "Kaggle T4 first (up to 101 keyframes), or on a Colab Pro A100 for a sharper 400-keyframe run; "
+            "see 'Reconstruct on a cloud GPU' in env/README.md."
+        )
+    names, _, K_model, model_hw, points, colors = infer_views(views, frames)
+    W, H = Image.open(frames[0]).size
+    K = np.stack([to_frame_pixels(k, model_hw, (W, H)) for k in K_model])
+
+    shutil.rmtree(work_dir, ignore_errors=True)
+    work_dir.mkdir(parents=True)
+    try:
+        ba_c2w, K_out, stats = bundle_adjust(
+            frames[0].parent, names, cam_to_world, K, (W, H), work_dir, fixed_intrinsics=K
+        )
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+    return Reconstruction(names, K_out, ba_c2w, points, colors), stats
+
+
+def infer_views(views, frames: list[Path]):
+    """MapAnything inference on views already carrying the sensor's geometry.
+
+    `preprocess_input_views_for_inference` rescales nothing: it reads each image tensor's own
+    height and width and builds ray directions from the intrinsics at that size, so the views
+    must arrive already matched. `build_views` is what guarantees that.
+    """
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+    import torch
+    from mapanything.models import MapAnything
+    from mapanything.utils.inference import preprocess_input_views_for_inference
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+
+    model = MapAnything.from_pretrained(MODEL, revision=REVISION).to("cuda").eval()
+    type(model).device = property(lambda self: torch.device("cuda"))
+
+    t = time.monotonic()
+    with torch.no_grad(), sdpa_kernel([SDPBackend.EFFICIENT_ATTENTION, SDPBackend.FLASH_ATTENTION]):
+        preds = model.infer(preprocess_input_views_for_inference(views),
+                            memory_efficient_inference=True, minibatch_size=1, use_amp=True,
+                            amp_dtype="fp16", apply_mask=True, mask_edges=True)
+    print(f"MapAnything: {len(frames)} sensor views in {time.monotonic() - t:.0f} s, "
+          f"peak {torch.cuda.max_memory_allocated() / 1024**3:.2f} GiB", flush=True)
+
+    c2w = np.stack([p["camera_poses"][0].float().cpu().numpy() for p in preds]).astype(np.float64)
+    K = np.stack([p["intrinsics"][0].float().cpu().numpy() for p in preds]).astype(np.float64)
+    model_hw = preds[0]["pts3d"].shape[1:3]
+    points, colors = [], []
+    for p in preds:
+        m = p["mask"][0, ..., 0].bool().cpu().numpy()
+        points.append(p["pts3d"][0].float().cpu().numpy()[m])
+        colors.append((p["img_no_norm"][0].float().cpu().numpy()[m] * 255).clip(0, 255).astype(np.uint8))
+    points, colors = np.concatenate(points), np.concatenate(colors)
+    if len(points) > MAX_DENSE_POINTS:
+        keep = np.sort(np.random.default_rng(0).choice(len(points), MAX_DENSE_POINTS, replace=False))
+        points, colors = points[keep], colors[keep]
+    del model, preds
+    torch.cuda.empty_cache()
+    return [f.name for f in frames], c2w, K, model_hw, points.astype(np.float32), colors
+
+
 def to_frame_pixels(K: np.ndarray, model_hw: tuple[int, int], frame_size: tuple[int, int]) -> np.ndarray:
     """Maps intrinsics of MapAnything's input back to keyframe pixels. load_images ("fixed_mapping")
     scales each frame to cover the model size, s = max(mw / W, mh / H), then centre-crops."""

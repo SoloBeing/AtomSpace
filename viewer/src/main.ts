@@ -19,6 +19,7 @@ import { createSplatViewer } from './scene/splatRenderer';
 import { mountControlsHint } from './ui/controlsHint';
 import { mountFpsCounter } from './ui/fpsCounter';
 import { mountLoadingScreen } from './ui/loadingScreen';
+import { mountMinimap } from './ui/minimap';
 import { mountPoiCard } from './ui/poiCard';
 import { mountPortalPrompt, portalInReach, portalUrl } from './ui/portal';
 import { formatDistance, mountRouteStatus } from './ui/routeStatus';
@@ -62,15 +63,31 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   const portalPrompt = mountPortalPrompt(app, touch, (poi) => location.assign(portalUrl(poi, params)));
   let search = createPoiSearch(bundle.pois);
   const pathfinder = bundle.navmesh ? new Pathfinder(bundle.navmesh) : null;
+  const minimap = bundle.navmesh ? mountMinimap(app, bundle.navmesh, bundle.pois, touch) : null;
+  if (minimap) viewer.onFrame(() => minimap.draw(viewer.camera));
+  const ribbon = createRouteLine(viewer.scene);
   // Cancelling stops the route, which hides the banner.
   const routeStatus = mountRouteStatus(app, () => directions?.stop());
   let destination = '';
   const directions = pathfinder
-    ? new Directions(pathfinder, createRouteLine(viewer.scene), (event) => {
-        if (event.kind === 'route') routeStatus.route(destination, event.metres);
-        else if (event.kind === 'arrived') routeStatus.arrived(destination);
-        else routeStatus.hide();
-      })
+    ? new Directions(
+        pathfinder,
+        {
+          show: (points) => {
+            ribbon.show(points);
+            minimap?.route(points);
+          },
+          clear: () => {
+            ribbon.clear();
+            minimap?.route(null);
+          },
+        },
+        (event) => {
+          if (event.kind === 'route') routeStatus.route(destination, event.metres);
+          else if (event.kind === 'arrived') routeStatus.arrived(destination);
+          else routeStatus.hide();
+        },
+      )
     : null;
   // Routes go right up to the thing, as near as the navmesh allows.
   const routeEnd = (poi: Poi, g: NavmeshGuard): Vec3 => toFloor(g.nearestPosition(poi.position[0], poi.position[2]));
@@ -133,6 +150,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
       pins.update(pois);
       search = createPoiSearch(pois);
       livePois = pois;
+      minimap?.setPois(pois);
     });
   } else {
     mountWorldsLink(app); // shares the top right corner with the admin panels

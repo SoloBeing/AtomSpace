@@ -615,3 +615,19 @@ body {
   overflow-wrap: anywhere;
   user-select: all;
 }
+
+.minimap {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  width: 180px;
+  height: 180px;
+  border-radius: 10px;
+  background: rgba(17, 17, 17, 0.75);
+  pointer-events: none; /* drags here still steer the camera */
+}
+
+.minimap.touch {
+  left: auto;
+  right: 16px; /* the walk joystick has the bottom left */
+}

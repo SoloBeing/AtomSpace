@@ -20,7 +20,8 @@ from scipy.spatial import cKDTree
 from ..ingest.stray import find_sidecars, read_confidence, read_depth_m, read_odometry
 from .cloud import voxel_downsample
 from .export import Reconstruction
-from .lidar import MAX_RANGE_M, depth_for_model, sample_colors, scale_intrinsics, unproject
+from .lidar import MAX_RANGE_M, depth_to_model_view, sample_colors, scale_intrinsics, unproject
+from .mapanything_sfm import to_model_pixels
 
 # ARKit's world frame is gravity-aligned, so up is +Y by construction.
 WORLD_UP = np.array([0.0, 1.0, 0.0])
@@ -70,11 +71,13 @@ def build_views(
 
     views = []
     for view, pose, K, (depth, confidence) in zip(image_views, cam_to_world, intrinsics, depths):
-        height, width = view["img"].shape[-2:]
+        model_hw = tuple(view["img"].shape[-2:])
+        # `img` arrives batched as (1, 3, H, W) and the model reads the batch size from it, so
+        # everything beside it carries the same leading dimension.
         out = dict(view)
-        out["intrinsics"] = scale_intrinsics(K, capture_size, (width, height))
-        out["depth_z"] = depth_for_model(depth, confidence, (width, height))
-        out["camera_poses"] = pose
+        out["intrinsics"] = to_model_pixels(K, capture_size, model_hw)[None]
+        out["depth_z"] = depth_to_model_view(depth, confidence, capture_size, model_hw)[None]
+        out["camera_poses"] = np.asarray(pose, dtype=np.float64)[None]
         out["is_metric_scale"] = np.array([True])
         views.append(out)
     return views
@@ -85,7 +88,7 @@ def reconstruct(
     frames: list[Path],
     source_indices: list[int],
     capture_size: tuple[int, int],
-    vision: Callable[[list[dict], np.ndarray], tuple[Reconstruction, "BAStats"]] | None = None,
+    vision: Callable[..., tuple[Reconstruction, "BAStats"]] | None = None,
     image_views: list[dict] | None = None,
 ) -> tuple[Reconstruction, dict]:
     """Builds a metric reconstruction from the Stray Scanner recording in `raw_dir`.
@@ -134,7 +137,11 @@ def reconstruct(
     if vision is not None:
         images = image_views if image_views is not None else load_image_views(frames)
         views = build_views(images, cam_to_world, intrinsics, depths, capture_size)
-        modelled, stats = vision(views, cam_to_world)
+        keyframe_size = _keyframe_size(frames[0])
+        modelled, stats = vision(
+            views, cam_to_world,
+            np.stack([scale_intrinsics(K, capture_size, keyframe_size) for K in intrinsics]),
+        )
         final_poses = modelled.cam_to_world
         vision_points, vision_colors = modelled.points, modelled.colors
         report["vision_points"] = len(modelled.points)
@@ -148,6 +155,7 @@ def reconstruct(
     points, colors, skipped = lidar_cloud(
         recording, frames, source_indices, final_poses, intrinsics, capture_size, depths
     )
+    _refuse_inverted_poses(points, final_poses)
     report["frames_without_depth"] = skipped
     report["lidar_points"] = len(points)
 
@@ -162,9 +170,12 @@ def reconstruct(
     points, colors = voxel_downsample(
         points.astype(np.float32), colors.astype(np.uint8), VOXEL_M, MAX_DENSE_POINTS
     )
+    # Reconstruction.intrinsics is consumed in keyframe pixels (export.py reads each frame's
+    # own size beside them); odometry.csv quotes the capture, which ingest may have shrunk.
+    keyframe_size = _keyframe_size(frames[0])
     recon = Reconstruction(
         image_names=[f.name for f in frames],
-        intrinsics=intrinsics,
+        intrinsics=np.stack([scale_intrinsics(K, capture_size, keyframe_size) for K in intrinsics]),
         cam_to_world=final_poses,
         points=points,
         colors=colors,
@@ -177,6 +188,39 @@ def load_image_views(frames: list[Path]) -> list[dict]:
     from mapanything.utils.image import load_images  # GPU machine only
 
     return load_images([str(f) for f in frames])
+
+
+def _keyframe_size(frame: Path) -> tuple[int, int]:
+    from PIL import Image, ImageOps
+
+    return ImageOps.exif_transpose(Image.open(frame)).size
+
+
+# A phone is carried somewhere between a low crouch and a raised arm above the floor it is
+# measuring. Well outside that, the poses and the depth disagree about which way is up.
+MIN_CAMERA_HEIGHT_M = 0.3
+MAX_CAMERA_HEIGHT_M = 2.8
+
+
+def _refuse_inverted_poses(points: np.ndarray, cam_to_world: np.ndarray) -> None:
+    """Catches a transposed pose convention, which no synthetic fixture can.
+
+    If `odometry.csv`'s quaternion were world-to-camera rather than camera-to-world, every
+    measured point would be placed through the inverse rotation and the cameras would end up
+    inside or below the geometry they recorded. Gravity is +Y here, so the check is simply
+    that the phone was above the floor it saw.
+    """
+    floor = float(np.percentile(points[:, 1], 1))
+    heights = cam_to_world[:, 1, 3] - floor
+    median = float(np.median(heights))
+    if not MIN_CAMERA_HEIGHT_M <= median <= MAX_CAMERA_HEIGHT_M:
+        raise RuntimeError(
+            f"The cameras sit a median {median:.2f} m above the lowest measured points, which "
+            f"is outside the {MIN_CAMERA_HEIGHT_M}-{MAX_CAMERA_HEIGHT_M} m a hand-held phone "
+            "can be. The poses and the depth disagree about which way is up, so the pose "
+            "convention in odometry.csv is most likely not the camera-to-world this reader "
+            "assumes."
+        )
 
 
 def _is_unreliable(report: dict) -> bool:

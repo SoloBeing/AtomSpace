@@ -1,6 +1,8 @@
 import numpy as np
 import pytest
 
+from atomspace.reconstruct.lidar import scale_intrinsics
+from atomspace.reconstruct.mapanything_sfm import to_model_pixels
 from atomspace.reconstruct.sensor_track import build_views
 
 CAPTURE = (1920, 1440)
@@ -60,19 +62,8 @@ def test_depth_and_intrinsics_match_the_image_resolution():
 
     for view in build_views(_image_views(), c2w, K, _depths(), CAPTURE):
         h, w = view["img"].shape[-2:]
-        assert view["depth_z"].shape == (h, w)
-        assert view["intrinsics"].shape == (3, 3)
-
-
-def test_intrinsics_are_rescaled_from_capture_to_model_pixels():
-    c2w, K = _odometry_rows()
-    h, w = MODEL_HW
-
-    view = build_views(_image_views(), c2w, K, _depths(), CAPTURE)[0]
-
-    np.testing.assert_allclose(view["intrinsics"][0, 0], 1500.0 * w / CAPTURE[0])
-    np.testing.assert_allclose(view["intrinsics"][1, 1], 1500.0 * h / CAPTURE[1])
-    np.testing.assert_allclose(view["intrinsics"][0, 2], (940.0 + 0.5) * w / CAPTURE[0] - 0.5)
+        assert view["depth_z"].shape[-2:] == (h, w)
+        assert view["intrinsics"].shape[-2:] == (3, 3)
 
 
 def test_unmeasured_depth_reaches_the_model_as_zero():
@@ -116,7 +107,8 @@ from atomspace.reconstruct.export import Reconstruction, write_reconstruction
 from atomspace.reconstruct.mapanything_sfm import BAStats
 from atomspace.reconstruct.scale import ScaleReference, metric_factor, save_reference
 from atomspace.reconstruct.sensor_track import (
-    AGREEMENT_LIMIT_M, MAX_CAMERA_SHIFT_M, MAX_FRAME_SCALE_ERROR, reconstruct,
+    AGREEMENT_LIMIT_M, MAX_CAMERA_SHIFT_M, MAX_FRAME_SCALE_ERROR, _refuse_inverted_poses,
+    reconstruct,
 )
 
 HEADER = ("timestamp, frame, x, y, z, qx, qy, qz, qw, fx, fy, cx, cy,"
@@ -159,7 +151,7 @@ def scene(tmp_path):
 
 def _vision(points, shift_median_m=0.01, frame_scale=1.0, offset_m=0.0):
     """Stands in for MapAnything plus bundle adjustment, which need a GPU."""
-    def run(views, cam_to_world):
+    def run(views, cam_to_world, intrinsics):
         stats = BAStats(shift_median_m, shift_median_m * 2, frame_scale, len(views), len(views))
         recon = Reconstruction(
             image_names=[f"{i:05d}.jpg" for i in range(len(views))],
@@ -312,3 +304,69 @@ def test_write_reconstruction_clears_world_up(tmp_path):
                                         np.zeros((1, 3), np.float32), np.zeros((1, 3), np.uint8)), paths)
 
     assert not (paths.recon / "world_up.json").exists()
+
+
+def test_build_views_matches_the_model_view_geometry():
+    """preprocess_input_views_for_inference rescales nothing and reads img.shape[-2:], so the
+    depth and intrinsics must already sit on the model's own cover-and-crop grid."""
+    c2w, K = _odometry_rows()
+    h, w = MODEL_HW
+
+    views = build_views(_image_views(), c2w, K, _depths(), CAPTURE)
+
+    np.testing.assert_allclose(
+        views[0]["intrinsics"][0], to_model_pixels(
+            scale_intrinsics(K[0], CAPTURE, CAPTURE), CAPTURE, MODEL_HW), atol=1e-9)
+    assert views[0]["depth_z"].shape == (1, h, w)
+
+
+def test_sensor_keys_carry_a_batch_dimension():
+    """load_images hands back img as (1, 3, H, W); the model reads the batch from it and
+    indexes camera_poses as (B, 4, 4), so unbatched arrays break inside preprocessing."""
+    c2w, K = _odometry_rows()
+
+    view = build_views(_image_views(), c2w, K, _depths(), CAPTURE)[0]
+
+    assert view["img"].shape[0] == 1
+    assert view["intrinsics"].shape == (1, 3, 3)
+    assert view["camera_poses"].shape == (1, 4, 4)
+    assert view["depth_z"].shape[0] == 1
+    assert view["is_metric_scale"].shape == (1,)
+
+
+def test_cameras_below_the_geometry_are_refused():
+    """The one check that can catch an inverted pose convention without a GPU: a phone is
+    carried above the floor it measures. Reading odometry.csv as world-to-camera when it is
+    camera-to-world places the measured points through the inverse rotation, and the cameras
+    end up inside or under the room they recorded."""
+    points = np.c_[np.zeros(100), np.linspace(0.0, 2.6, 100), np.zeros(100)]
+    cameras = np.tile(np.eye(4), (8, 1, 1))
+    cameras[:, 1, 3] = -1.5  # below everything they supposedly saw
+
+    with pytest.raises(RuntimeError, match="pose convention"):
+        _refuse_inverted_poses(points, cameras)
+
+
+def test_a_normal_walking_height_is_accepted():
+    points = np.c_[np.zeros(100), np.linspace(0.0, 2.6, 100), np.zeros(100)]
+    cameras = np.tile(np.eye(4), (8, 1, 1))
+    cameras[:, 1, 3] = 1.5
+    _refuse_inverted_poses(points, cameras)  # must not raise
+
+
+def test_exported_intrinsics_are_in_keyframe_pixels(scene, tmp_path):
+    """Reconstruction.intrinsics is consumed in keyframe pixels - export.py reads each frame's
+    own size beside them. odometry.csv quotes the capture, and ingest caps the long side at
+    max_frame_side, so a capture wider than that arrives as smaller keyframes."""
+    raw, frames, idx, _ = scene
+    small = tmp_path / "small"
+    small.mkdir()
+    for frame in frames:
+        image = cv2.imread(str(frame))
+        cv2.imwrite(str(small / frame.name),
+                    cv2.resize(image, (image.shape[1] // 2, image.shape[0] // 2)))
+    shrunk = sorted(small.glob("*.jpg"))
+
+    recon, _ = reconstruct(raw, shrunk, idx, SCENE_COLOR, vision=None)
+
+    np.testing.assert_allclose(recon.intrinsics[0][0, 0], FOCAL / 2)

@@ -10,7 +10,7 @@ That's where AtomSpace is today. The bigger goal is Google Maps for indoors: hol
 
 | Built today | Long-term |
 |---|---|
-| Video ingestion with blur and duplicate filtering, and sensor capture: ARKit poses + LiDAR depth via Stray Scanner | ARKit/ARCore and LiDAR fast track for capture |
+| Video ingestion with blur and duplicate filtering, and sensor capture: ARKit poses + LiDAR depth via Stray Scanner | ARCore (Android) sensor capture |
 | MapAnything reconstruction + bundle adjustment (poses + dense points) | AI auto-tagging of POIs |
 | 3D Gaussian splat for visuals | Multi-level navmesh, including stairs |
 | Navmesh for collision, A* walking routes with a floor ribbon | VPS indexer (`vps_index.bin`) |
@@ -64,9 +64,8 @@ The same bundle serves both sides, so a scene built for the web viewer can later
         │          Bundle adjustment then refines poses with the measured intrinsics held
         │          fixed. Gates on camera shift and frame scale decide whether the scene may
         │          be called metric; logs/sensor_track.json and recon/world_up.json record it.
-                   default track:    fallback (default): MapAnything (Apache-2.0 weights) → poses, intrinsics,
+                   default track:  MapAnything (Apache-2.0 weights) → poses, intrinsics,
         │          dense points in one pass → COLMAP bundle adjustment (SIFT) sharpens the poses
-        │          fast track (planned): ARKit/ARCore poses + LiDAR depth from capture sidecars
         │ recon/transforms.json + recon/dense_points.ply   (recon space, roughly metric)
         ├───────────────────────────────┐
         ▼                               ▼
@@ -125,7 +124,7 @@ Keyframes stop at 101 below 24 GB because that's what MapAnything fits on a 15 G
 |---|---|
 | MapAnything + bundle adjustment instead of MASt3R or COLMAP alone | MASt3R's licence is non-commercial; COLMAP + GLOMAP failed on one of our own rooms; bundle adjustment removes the streaks a feed-forward model's poses leave in the splat |
 | User-supplied metric scale | Simple and reliable; no dependency on phone sensors |
-| Pure-vision track is the default | Works with any phone; the sensor track will be a speedup when data exists |
+| Pure-vision track is the default | Works with any phone; the sensor track is an accessory to it, not a replacement |
 | Dead-stop collision instead of wall sliding | Predictable, trivial to implement, no physics engine |
 | Profiles by VRAM, not by GPU model | Limits follow available memory, so bigger cards get better quality |
 | WSL2, no Docker | CUDA extensions build cleanly with gcc; no Docker GPU setup on Windows |

@@ -1,7 +1,7 @@
 """Writes a synthetic Stray Scanner recording of a plain box room, for the tests.
 
 A real capture is the only thing that can confirm the index correspondence, the rotation
-flag handling or that LiDAR plus MASt3R beats vision alone — a synthetic recording is
+flag handling or that LiDAR plus MapAnything beats vision alone — a synthetic recording is
 consistent by construction and proves none of that. What it does prove is the arithmetic:
 that depth in millimetres at the depth map's resolution, intrinsics quoted for the colour
 frame, and ARKit's pose convention together put points where they belong. That is the one

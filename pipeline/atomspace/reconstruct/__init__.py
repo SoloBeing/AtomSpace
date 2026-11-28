@@ -20,7 +20,7 @@ def run(paths: ScenePaths) -> None:
                 frames,
                 ingest_meta["source_indices"],
                 capture,
-                vision=_vision(frames, paths),
+                vision=_vision(frames, paths, capture),
             )
         else:
             recon = mapanything_sfm.reconstruct(frames, work_dir=paths.recon / "ba")
@@ -33,12 +33,13 @@ def run(paths: ScenePaths) -> None:
     print(f"Reconstruct: {len(recon.image_names)} cameras, {len(recon.points)} points")
 
 
-def _vision(frames, paths: ScenePaths):
+def _vision(frames, paths: ScenePaths, capture_size):
     """Runs MapAnything on the sensor's own views, then bundle adjustment with the device's
-    measured intrinsics held fixed."""
-    def run_vision(views, cam_to_world):
+    measured intrinsics held fixed rather than re-solved."""
+    def run_vision(views, cam_to_world, intrinsics):
         return mapanything_sfm.reconstruct_from_views(
-            views, frames, work_dir=paths.recon / "ba", cam_to_world=cam_to_world
+            views, frames, work_dir=paths.recon / "ba", cam_to_world=cam_to_world,
+            intrinsics=intrinsics,
         )
 
     return run_vision

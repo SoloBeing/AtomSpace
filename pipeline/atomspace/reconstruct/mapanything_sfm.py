@@ -52,18 +52,29 @@ def reconstruct(frames: list[Path], work_dir: Path) -> Reconstruction:
     return Reconstruction(names, K, c2w, points, colors)
 
 
-def infer(frames: list[Path]):
-    """Images-only MapAnything inference, patched to fit a 15 GB T4 at ~100 views."""
+def _as_tensor(value):
+    """Arrays built on the CPU side become tensors; anything already a tensor is left alone."""
+    import numpy as _np
+    import torch
+
+    if isinstance(value, _np.ndarray):
+        return torch.from_numpy(_np.ascontiguousarray(value))
+    return value
+
+
+def _load_patched_model():
+    """MapAnything with the encoder chunking that makes ~100 views fit a 15 GB T4.
+
+    MapAnything sends every view through DINOv2 in one batch (5.41 GiB of attention at 100
+    views). The encoder is per-image, so chunking changes nothing but memory, and its ~4.4 GB
+    of weights are idle afterwards, so they wait on the CPU while the multi-view transformer
+    runs. Both tracks need this: the sensor track feeds the model more per view, not less.
+    """
     os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     import torch
     from mapanything.models import MapAnything
-    from mapanything.utils.image import load_images
-    from torch.nn.attention import SDPBackend, sdpa_kernel
 
     model = MapAnything.from_pretrained(MODEL, revision=REVISION).to("cuda").eval()
-    # MapAnything sends every view through DINOv2 in one batch (5.41 GiB of attention at 100 views).
-    # The encoder is per-image, so chunking changes nothing but memory. Its ~4.4 GB of weights are
-    # idle after encoding, so they wait on the CPU, leaving room for the multi-view transformer.
     encode = model.encoder.forward
 
     def chunked_encode(inp):
@@ -83,7 +94,16 @@ def infer(frames: list[Path]):
     type(model).device = property(lambda self: torch.device("cuda"))
     model.encoder.to("cpu")
     torch.cuda.empty_cache()
+    return model
 
+
+def infer(frames: list[Path]):
+    """Images-only MapAnything inference, patched to fit a 15 GB T4 at ~100 views."""
+    import torch
+    from mapanything.utils.image import load_images
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+
+    model = _load_patched_model()
     views = load_images([str(f) for f in frames])
     t = time.monotonic()
     # The math SDPA kernel would build the full global attention (541 GiB at 100 views on a T4).
@@ -111,13 +131,16 @@ def infer(frames: list[Path]):
 
 
 def reconstruct_from_views(views, frames: list[Path], work_dir: Path,
-                           cam_to_world: np.ndarray) -> tuple[Reconstruction, "BAStats"]:
+                           cam_to_world: np.ndarray,
+                           intrinsics: np.ndarray) -> tuple[Reconstruction, "BAStats"]:
     """The sensor track's reconstruction: MapAnything on views that already carry the device's
     poses, intrinsics and depth, then bundle adjustment with those intrinsics held fixed.
 
     Unlike the images-only path, nothing here has to be solved from scratch — the model is
     completing what the sensor could not reach. `cam_to_world` is the device's own poses, used
-    to seed bundle adjustment and to measure how far it moved them.
+    to seed bundle adjustment and to measure how far it moved them, and `intrinsics` the
+    device's own, in keyframe pixels, which bundle adjustment holds fixed rather than
+    re-solving and which are what the reconstruction exports.
     """
     vram = vram_gib()
     if vram is not None and vram < MIN_VRAM_GIB:
@@ -126,15 +149,16 @@ def reconstruct_from_views(views, frames: list[Path], work_dir: Path,
             "Kaggle T4 first (up to 101 keyframes), or on a Colab Pro A100 for a sharper 400-keyframe run; "
             "see 'Reconstruct on a cloud GPU' in env/README.md."
         )
-    names, _, K_model, model_hw, points, colors = infer_views(views, frames)
+    names, _, _, _, points, colors = infer_views(views, frames)
     W, H = Image.open(frames[0]).size
-    K = np.stack([to_frame_pixels(k, model_hw, (W, H)) for k in K_model])
 
     shutil.rmtree(work_dir, ignore_errors=True)
     work_dir.mkdir(parents=True)
     try:
+        # The device measured these; the model's own recovered intrinsics are not used here.
         ba_c2w, K_out, stats = bundle_adjust(
-            frames[0].parent, names, cam_to_world, K, (W, H), work_dir, fixed_intrinsics=K
+            frames[0].parent, names, cam_to_world, intrinsics, (W, H), work_dir,
+            fixed_intrinsics=intrinsics,
         )
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -148,20 +172,18 @@ def infer_views(views, frames: list[Path]):
     height and width and builds ray directions from the intrinsics at that size, so the views
     must arrive already matched. `build_views` is what guarantees that.
     """
-    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     import torch
-    from mapanything.models import MapAnything
-    from mapanything.utils.inference import preprocess_input_views_for_inference
     from torch.nn.attention import SDPBackend, sdpa_kernel
 
-    model = MapAnything.from_pretrained(MODEL, revision=REVISION).to("cuda").eval()
-    type(model).device = property(lambda self: torch.device("cuda"))
+    model = _load_patched_model()
+    # model.infer validates and preprocesses the views itself; preprocessing them here first
+    # would rename every key it checks for and the validation would reject the result.
+    views = [{k: _as_tensor(v) for k, v in view.items()} for view in views]
 
     t = time.monotonic()
     with torch.no_grad(), sdpa_kernel([SDPBackend.EFFICIENT_ATTENTION, SDPBackend.FLASH_ATTENTION]):
-        preds = model.infer(preprocess_input_views_for_inference(views),
-                            memory_efficient_inference=True, minibatch_size=1, use_amp=True,
-                            amp_dtype="fp16", apply_mask=True, mask_edges=True)
+        preds = model.infer(views, memory_efficient_inference=True, minibatch_size=1,
+                            use_amp=True, amp_dtype="fp16", apply_mask=True, mask_edges=True)
     print(f"MapAnything: {len(frames)} sensor views in {time.monotonic() - t:.0f} s, "
           f"peak {torch.cuda.max_memory_allocated() / 1024**3:.2f} GiB", flush=True)
 
@@ -180,6 +202,25 @@ def infer_views(views, frames: list[Path]):
     del model, preds
     torch.cuda.empty_cache()
     return [f.name for f in frames], c2w, K, model_hw, points.astype(np.float32), colors
+
+
+def to_model_pixels(K: np.ndarray, frame_size: tuple[int, int],
+                    model_hw: tuple[int, int]) -> np.ndarray:
+    """A keyframe's intrinsics at the model's input resolution: the inverse of to_frame_pixels.
+
+    load_images ("fixed_mapping") picks the preset whose aspect ratio is closest to the
+    frame's, so a 4:3 keyframe lands on 518x392, which is not 4:3. It then scales to *cover*
+    that size, uniformly, and centre-crops. Scaling each axis by its own ratio instead would
+    leave the focal about 1% small on one axis and put the depth map a couple of model pixels
+    out from the image at the left and right edges.
+    """
+    (mh, mw), (W, H) = model_hw, frame_size
+    s = max(mw / W, mh / H)
+    out = K.copy()
+    out[:2, :2] *= s
+    out[0, 2] = mw / 2 + (K[0, 2] - W / 2) * s
+    out[1, 2] = mh / 2 + (K[1, 2] - H / 2) * s
+    return out
 
 
 def to_frame_pixels(K: np.ndarray, model_hw: tuple[int, int], frame_size: tuple[int, int]) -> np.ndarray:
@@ -234,9 +275,12 @@ def camera_seed(intrinsics, f0: float, frame_size: tuple[int, int]) -> CameraSee
     W, H = frame_size
     if intrinsics is None:
         return CameraSeed("SINGLE", f"{f0},{f0},{W / 2},{H / 2}", True, False)
-    K = intrinsics[0]
+    # pycolmap's reader takes one camera_params string, so PER_IMAGE would initialise every
+    # camera from the same numbers and, with refinement off, leave them there. One shared
+    # camera at the median measurement is the same thing said honestly.
+    K = np.median(intrinsics, axis=0)
     params = f"{K[0, 0]},{K[1, 1]},{K[0, 2]},{K[1, 2]}"
-    return CameraSeed("PER_IMAGE", params, False, False)
+    return CameraSeed("SINGLE", params, False, False)
 
 
 def bundle_adjust(frames_dir: Path, names: list[str], c2w: np.ndarray, K: np.ndarray,

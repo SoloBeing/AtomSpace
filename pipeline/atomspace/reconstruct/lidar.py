@@ -97,6 +97,29 @@ def depth_for_model(
     return cv2.resize(valid, (width, height), interpolation=cv2.INTER_NEAREST)
 
 
+def depth_to_model_view(
+    depth_m: np.ndarray,
+    confidence: np.ndarray,
+    frame_size: tuple[int, int],
+    model_hw: tuple[int, int],
+    min_confidence: int = MIN_CONFIDENCE,
+    max_range_m: float = MAX_RANGE_M,
+) -> np.ndarray:
+    """The depth map on the grid `load_images` put the image on: cover-resize, then centre-crop.
+
+    ARKit's depth covers the same field of view as the colour frame, so it follows the frame
+    through the same mapping. Doing it per-axis instead would slide the depth a couple of
+    model pixels off the image at the left and right edges, and the model would be told a
+    surface sits where a different part of the room is.
+    """
+    (mh, mw), (W, H) = model_hw, frame_size
+    s = max(mw / W, mh / H)
+    covered = (max(mw, int(round(W * s))), max(mh, int(round(H * s))))
+    valid = depth_for_model(depth_m, confidence, covered, min_confidence, max_range_m)
+    left, top = (covered[0] - mw) // 2, (covered[1] - mh) // 2
+    return valid[top:top + mh, left:left + mw]
+
+
 def sample_colors(
     points: np.ndarray, image: np.ndarray, K_color: np.ndarray, cam_to_world: np.ndarray
 ) -> np.ndarray:

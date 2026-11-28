@@ -11,7 +11,7 @@ const MARGIN_M = 1; // room around the plan so the edge of the map isn't the edg
 const FLOOR = 'rgba(122, 184, 255, 0.35)';
 const POI = '#ffd166';
 const DOORWAY = '#7ae582';
-const ROUTE = '#ff8a3d'; // same orange as the floor ribbon
+const ROUTE = '#ff8a3d'; // orange stands out against the map's blue walkable floor
 const YOU = '#ffffff';
 
 /** Maps floor (x, z) to map pixels with (cx, cz) in the middle of a `size` map, north-up (-z is up). */

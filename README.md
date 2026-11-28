@@ -9,13 +9,13 @@ Got a phone and a room? Walk around filming for a minute or two, run one command
 ### Requirements
 
 - **Viewer and CPU stages:** Node 20+, Python 3.10+, any modern browser.
-- **GPU stages (`reconstruct`, `splat`):** an NVIDIA GPU from the RTX 20 series or newer on WSL2 or Linux, with 8 GB of VRAM recommended and 4 GB the minimum.
+- **GPU stages (`reconstruct`, `splat`):** an NVIDIA GPU from the RTX 20 series or newer on WSL2 or Linux. `splat` needs 4 GB of VRAM (8 GB recommended); `reconstruct` needs 12 GB, so on a smaller card run it on Kaggle or Colab (see [env/README.md](env/README.md)).
 
 ### Clone
 
 ```bash
 sudo apt install -y git-lfs    # do this first, or large files arrive as small text pointers
-git clone --recursive https://github.com/SoloBeing/AtomSpace.git
+git clone https://github.com/SoloBeing/AtomSpace.git
 cd AtomSpace
 ```
 
@@ -24,17 +24,12 @@ cd AtomSpace
 Follow [env/README.md](env/README.md). In short:
 
 ```bash
-bash env/setup_wsl.sh          # conda environment, ASMK, curope, gsplat
-bash env/download_weights.sh   # about 3 GB from Hugging Face; safe to interrupt and re-run
+bash env/setup_wsl.sh          # conda environment, MapAnything, pycolmap, gsplat
 conda activate atomspace
 python env/smoke_test.py
 ```
 
-`setup_wsl.sh` needs conda, so it doesn't work on Google Colab. There, gsplat installed with:
-
-```bash
-TORCH_CUDA_ARCH_LIST=7.5 MAX_JOBS=2 pip install --no-build-isolation git+https://github.com/nerfstudio-project/gsplat.git@v1.5.3
-```
+`setup_wsl.sh` needs conda, so it doesn't work on Kaggle or Colab. For those, see [Reconstruct on a cloud GPU](env/README.md#reconstruct-on-a-cloud-gpu).
 
 ### Viewer
 
@@ -82,6 +77,7 @@ atomspace navmesh myroom && atomspace bundle myroom
 |---|---|---|
 | Walk | W A S D | Left thumb |
 | Sprint | Hold Shift | Not available |
+| Jump | Space | Not available |
 | Look | Click the scene, then move the mouse | Right thumb |
 | Free the cursor | Esc | Not needed |
 
@@ -109,12 +105,12 @@ A world's card shows `bundle/thumbnail.jpg` from its scene, or a plain backgroun
 ## Tests
 
 ```bash
-cd pipeline && pip install -e ".[dev]" && pytest -q     # 33 tests, no GPU needed
-cd viewer && npx tsc --noEmit && npx vitest run         # 9 tests
+cd pipeline && pip install -e ".[dev]" && pytest -q     # 45 tests, no GPU needed
+cd viewer && npx tsc --noEmit && npx vitest run         # 54 tests
 ```
 
 ## License
 
 AtomSpace's own code is under the [MIT License](LICENSE).
 
-**MASt3R, DUSt3R and CroCo, including their weights, are CC BY-NC-SA 4.0, so using this pipeline to reconstruct a scene is non-commercial only**, whatever the license on our code. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which also covers the images and sample data.
+Reconstruction uses MapAnything with its Apache-2.0 weights, so no part of the pipeline is non-commercial. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for every dependency's license, and for the images and sample data, which the MIT License doesn't cover.

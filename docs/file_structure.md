@@ -4,26 +4,19 @@
 AtomSpace/
 ├── README.md
 ├── LICENSE                       # MIT, our own code only
-├── THIRD_PARTY_NOTICES.md        # MASt3R non-commercial terms, dependencies, images and sample data
-├── .gitignore                    # ignores weights, scene working data, build artifacts
+├── THIRD_PARTY_NOTICES.md        # dependency licenses, images and sample data
+├── .gitignore                    # ignores scene working data, build artifacts
 ├── .gitattributes                # Git LFS for *.splat/*.ply/*.mp4/*.mov; LF endings for *.sh
-├── .gitmodules                   # pins third_party/mast3r
 │
 ├── env/                          # GPU machine setup (WSL2 / Linux)
 │   ├── README.md                 # step-by-step setup + troubleshooting
-│   ├── environment.yml           # conda: python 3.11, CUDA 12.8 toolkit, ffmpeg, faiss, cython
+│   ├── environment.yml           # conda: python 3.11, CUDA 12.8 toolkit, ffmpeg, cmake
 │   ├── requirements-gpu.txt      # torch/torchvision from the cu128 index (Turing → Blackwell)
-│   ├── setup_wsl.sh              # checks GPU (≥ sm_75, ≥ 4 GB), builds ASMK, curope, gsplat for the detected arch
-│   ├── download_weights.sh       # MASt3R + retrieval checkpoints → checkpoints/
-│   └── smoke_test.py             # GPU/arch/profile check, gsplat forward+backward, MASt3R inference
+│   ├── setup_wsl.sh              # checks GPU (≥ sm_75, ≥ 4 GB), installs MapAnything + pycolmap, builds gsplat
+│   └── smoke_test.py             # GPU/arch/profile check, gsplat forward+backward, MapAnything + pycolmap import
 │
 ├── docs/images/                  # README figures
 ├── test/testroom/frames/         # sample data: 101 keyframes, see test/README.md
-│
-├── third_party/
-│   └── mast3r/                   # git submodule (includes dust3r)
-│
-├── checkpoints/                  # model weights, gitignored
 │
 ├── pipeline/                     # Python: video → scene bundle
 │   ├── pyproject.toml            # package metadata, dependencies, defines the `atomspace` command
@@ -39,7 +32,7 @@ AtomSpace/
 │   │   │   ├── blur.py           # Laplacian-variance sharpness filter
 │   │   │   └── dedupe.py         # motion-based keyframe selection, capped by profile
 │   │   ├── reconstruct/
-│   │   │   ├── mast3r_sfm.py     # MASt3R-SfM with sparse pair graph
+│   │   │   ├── mapanything_sfm.py  # MapAnything poses + dense points, COLMAP bundle adjustment
 │   │   │   ├── sensor_track.py   # fast track: ARKit/ARCore poses + LiDAR depth
 │   │   │   ├── export.py         # Reconstruction → transforms.json + dense_points.ply
 │   │   │   └── scale.py          # user scale reference → recon-to-meters factor
@@ -48,7 +41,7 @@ AtomSpace/
 │   │   │   └── compress.py       # 3DGS .ply → web .splat
 │   │   └── navmesh/
 │   │       ├── floor.py          # RANSAC floor + align to +Y up
-│   │       ├── obstacles.py      # occupancy grid between ankle and head height
+│   │       ├── obstacles.py      # occupancy grid between ankle and head height; walked floor kept free
 │   │       └── polygonize.py     # 0.15 m erosion → outlines → triangles → navmesh dict
 │   └── tests/                    # blur, dedupe, floor, gpu, ingest, navmesh, reconstruct, splat
 │
@@ -66,9 +59,14 @@ AtomSpace/
 │       │   ├── loader.ts         # fetches manifest, navmesh, pois; bundle types
 │       │   └── splatRenderer.ts  # splat viewer placed by world_from_recon
 │       ├── controls/
-│       │   ├── firstPerson.ts    # WASD + mouse look, Shift to sprint, proposes moves
+│       │   ├── firstPerson.ts    # WASD + mouse look, Shift to sprint, Space to jump, proposes moves
 │       │   ├── touch.ts          # phone controls: left thumb walks, right thumb looks
-│       │   └── navmeshGuard.ts   # lookahead dead stop + floor snap
+│       │   ├── navmeshGuard.ts   # lookahead dead stop + floor snap
+│       │   └── sounds.ts         # synthesised footstep, jump and landing sounds
+│       ├── nav/
+│       │   ├── pathfinder.ts     # A* over navmesh polygons
+│       │   ├── directions.ts     # route from where you stand to a POI, updated as you walk
+│       │   └── routeLine.ts      # route ribbon on the floor
 │       ├── poi/
 │       │   ├── search.ts         # fuzzy search (name, aliases, category)
 │       │   ├── flyTo.ts          # camera flight to a POI
@@ -76,9 +74,14 @@ AtomSpace/
 │       ├── admin/
 │       │   ├── panel.ts          # shared admin side panel
 │       │   ├── scaleTool.ts      # two points + distance → `atomspace scale` command
-│       │   └── poiEditor.ts      # place, name and save POIs (needs `npm run dev`)
+│       │   ├── poiEditor.ts      # place, name and save POIs, incl. doorway portals (needs `npm run dev`)
+│       │   ├── routeTool.ts      # click anywhere to see the walking route there
+│       │   └── navmeshOverlay.ts # draws the navmesh over the splat
 │       └── ui/
 │           ├── searchBar.ts
+│           ├── poiCard.ts        # POI details and walking distance
+│           ├── routeStatus.ts    # distance left / arrived banner
+│           ├── portal.ts         # offers to walk through a doorway into another scene
 │           ├── worldCarousel.ts  # chooser at the bare address, and the link back to it
 │           ├── loadingScreen.ts  # shown while a scene loads
 │           ├── controlsHint.ts   # controls hint

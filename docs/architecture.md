@@ -11,11 +11,12 @@ That's where AtomSpace is today. The bigger goal is Google Maps for indoors: hol
 | Built today | Long-term |
 |---|---|
 | Video ingestion with blur and duplicate filtering | ARKit/ARCore and LiDAR fast track for capture |
-| MASt3R-SfM reconstruction (poses + dense points) | AI auto-tagging of POIs |
+| MapAnything reconstruction + bundle adjustment (poses + dense points) | AI auto-tagging of POIs |
 | 3D Gaussian splat for visuals | Multi-level navmesh, including stairs |
-| Navmesh for collision | A* pathfinding + floor route ribbon |
-| Free-roam viewer with dead-stop collision | VPS indexer (`vps_index.bin`) |
-| Manual POI tagging + fuzzy search + fly-to | In-person AR HUD |
+| Navmesh for collision, A* walking routes with a floor ribbon | VPS indexer (`vps_index.bin`) |
+| Free-roam viewer with dead-stop collision | In-person AR HUD |
+| Manual POI tagging + fuzzy search + fly-to | |
+| Doorway portals between scenes | |
 
 ## Long-term architecture
 
@@ -39,11 +40,11 @@ BUNDLE     manifest.json · scene.splat · navmesh.json · pois.json
 WEB VIEWER                     IN-PERSON AR (planned)
 explore from anywhere          navigate on site
 free roam · search · fly-to    VPS: find the phone's position
-A* route ribbon (planned)      A* route to the destination
+A* route ribbon · portals       A* route to the destination
                                AR HUD: directions through the camera
 ```
 
-The same bundle serves both sides, so a scene built for the web viewer can later guide people through the real building. Navmesh polygons already store their neighbours for this reason: A* can be added without rebuilding existing scenes.
+The same bundle serves both sides, so a scene built for the web viewer can later guide people through the real building. Navmesh polygons store their neighbours, which is what the viewer's A* routes run on.
 
 ## Current pipeline
 
@@ -54,9 +55,10 @@ The same bundle serves both sides, so a scene built for the web viewer can later
 [1] INGEST         probe metadata → choose track → slice frames → drop blurry → drop near-duplicates
         │ frames/*.jpg (≤ profile.max_keyframes) + ingest.json
         ▼
-[2] RECONSTRUCT    fallback (default): MASt3R-SfM, sparse pair graph (window + retrieval)
+[2] RECONSTRUCT    fallback (default): MapAnything (Apache-2.0 weights) → poses, intrinsics,
+        │          dense points in one pass → COLMAP bundle adjustment (SIFT) sharpens the poses
         │          fast track (planned): ARKit/ARCore poses + LiDAR depth from capture sidecars
-        │ recon/transforms.json + recon/dense_points.ply   (recon space, up-to-scale on fallback)
+        │ recon/transforms.json + recon/dense_points.ply   (recon space, roughly metric)
         ├───────────────────────────────┐
         ▼                               ▼
 [3] SPLAT                         [4] SCALE (user)
@@ -75,18 +77,19 @@ The same bundle serves both sides, so a scene built for the web viewer can later
                         ▼
 [7] VIEWER         Three.js + gaussian-splats-3d
                    WASD free-roam · navmesh dead stop · POI pins · search · fly-to
-                   admin (?admin): scale tool, POI editor
+                   A* directions · doorway portals to other scenes · footstep sounds
+                   admin (?admin): scale tool, POI editor, route tool, navmesh overlay
 ```
 
 ## Coordinate spaces
 
-- **Recon space:** whatever MASt3R produced. Arbitrary orientation, arbitrary scale on the fallback track. The splat stays in this space.
+- **Recon space:** whatever MapAnything produced. Arbitrary orientation, roughly metric scale. The splat stays in this space.
 - **World space:** meters, +Y up, floor at y = 0. Navmesh and POIs live here.
 - **`manifest.world_from_recon`:** a 4x4 matrix (column-major) holding the scale factor and floor alignment. The viewer applies it to the splat so everything lines up. Changing the scale never requires retraining the splat.
 
 ## Metric scale
 
-MASt3R output is only near-metric, so scale comes from the user: click two points with a known real distance (a door is about 2 m) in the viewer's scale tool, or pass them to `atomspace scale`. Until then the scene is `unscaled`, has no navmesh, and can still be viewed (`bundle` stands it upright around the first camera, so the scale tool has a usable view). On the fast track, sensor poses will already be metric (`source: "sensor"`).
+MapAnything's output is only roughly metric, so scale comes from the user: click two points with a known real distance (a door is about 2 m) in the viewer's scale tool, or pass them to `atomspace scale`. Until then the scene is `unscaled`, has no navmesh, and can still be viewed (`bundle` stands it upright around the first camera, so the scale tool has a usable view). On the fast track, sensor poses will already be metric (`source: "sensor"`).
 
 ## Collision
 
@@ -94,25 +97,26 @@ There's no physics engine. Each frame the controls propose a move, and `NavmeshG
 
 ## GPU profiles
 
-Processing targets NVIDIA RTX 20-series or newer cards with at least 4 GB of VRAM; 8 GB is recommended. `gpu.resolve_profile()` picks limits by detected VRAM:
+Processing targets NVIDIA RTX 20-series or newer cards. `splat` runs from 4 GB of VRAM (8 GB recommended); `reconstruct` needs 12 GB, so smaller cards run it on Kaggle or Colab. `gpu.resolve_profile()` picks limits by detected VRAM:
 
-| Profile | Keyframes | Pair window / retrieval | Splat resolution | Max Gaussians |
-|---|---|---|---|---|
-| `vram_4gb` | 101 | 5 / 3 | 1/2 | 1.5M |
-| `vram_8gb` | 150 | 5 / 10 | 1/2 | 1.5M |
-| `vram_12gb` | 250 | 8 / 15 | 1/2 | 3M |
-| `vram_24gb` | 400 | 10 / 20 | full | 6M |
+| Profile | Keyframes | Splat resolution | Max Gaussians |
+|---|---|---|---|
+| `vram_4gb` | 101 | 1/2 | 1.5M |
+| `vram_8gb` | 101 | 1/2 | 1.5M |
+| `vram_12gb` | 101 | 1/2 | 3M |
+| `vram_24gb` | 200 | full | 6M |
+| `vram_40gb` | 400 | full | 6M |
 
-GPU stages write duration and peak VRAM to `scenes/<name>/logs/` so the limits can be tuned on real scenes. So far the full pipeline has run on one laptop RTX 2050 under WSL2, with reduced settings.
+Keyframes stop at 101 below 24 GB because that's what MapAnything fits on a 15 GB Kaggle T4. GPU stages write duration and peak VRAM to `scenes/<name>/logs/` so the limits can be tuned on real scenes. Reconstruct has run on a Kaggle T4 (101 keyframes) and on a Colab A100 80 GB (400 keyframes, 28.3 GiB peak); the 200-keyframe profile is untested.
 
 ## Decisions
 
 | Decision | Reason |
 |---|---|
-| MASt3R-SfM instead of COLMAP or plain DUSt3R | Handles blank interior walls; DUSt3R alone doesn't scale past ~30 frames |
+| MapAnything + bundle adjustment instead of MASt3R or COLMAP alone | MASt3R's licence is non-commercial; COLMAP + GLOMAP failed on one of our own rooms; bundle adjustment removes the streaks a feed-forward model's poses leave in the splat |
 | User-supplied metric scale | Simple and reliable; no dependency on phone sensors |
 | Pure-vision track is the default | Works with any phone; the sensor track will be a speedup when data exists |
 | Dead-stop collision instead of wall sliding | Predictable, trivial to implement, no physics engine |
 | Profiles by VRAM, not by GPU model | Limits follow available memory, so bigger cards get better quality |
 | WSL2, no Docker | CUDA extensions build cleanly with gcc; no Docker GPU setup on Windows |
-| Navmesh polygons store neighbours | A* can be added later without rebuilding existing scenes |
+| Navmesh polygons store neighbours | A* routes run on any scene's navmesh without extra data |

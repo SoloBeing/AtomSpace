@@ -1,6 +1,6 @@
 # GPU environment
 
-The GPU stages (`reconstruct`, `splat`) need an NVIDIA card from the RTX 20 series (Turing) or newer with 8 GB of VRAM recommended and 4 GB the minimum. They run in WSL2 on Windows, or on native Linux.
+The GPU stages (`reconstruct`, `splat`) need an NVIDIA card from the RTX 20 series (Turing) or newer. `splat` needs 4 GB of VRAM (8 GB recommended); `reconstruct` needs 12 GB, so on a smaller card run it in the cloud (below). They run in WSL2 on Windows, or on native Linux.
 
 ## Setup (once per machine)
 
@@ -14,16 +14,32 @@ The GPU stages (`reconstruct`, `splat`) need an NVIDIA card from the RTX 20 seri
    ```
 4. **Clone inside the Linux filesystem** (`~/AtomSpace`, not `/mnt/c/...`). Builds and frame I/O are much slower across the Windows mount.
    ```bash
-   git clone --recursive https://github.com/SoloBeing/AtomSpace.git ~/AtomSpace && cd ~/AtomSpace
+   git clone https://github.com/SoloBeing/AtomSpace.git ~/AtomSpace && cd ~/AtomSpace
    bash env/setup_wsl.sh
-   bash env/download_weights.sh
    conda activate atomspace
    python env/smoke_test.py
    ```
 
-`setup_wsl.sh` reads the card's compute capability and builds gsplat for it (`7.5` Turing, `8.6` Ampere, `8.9` Ada, `12.0` Blackwell). gsplat and ASMK are pinned to fixed versions, and the script checks after each install step that PyTorch is still the CUDA 12.8 build.
+`setup_wsl.sh` reads the card's compute capability and builds gsplat for it (`7.5` Turing, `8.6` Ampere, `8.9` Ada, `12.0` Blackwell). gsplat, MapAnything and pycolmap are pinned to fixed versions, and the script checks after each install step that PyTorch is still the CUDA 12.8 build. MapAnything's weights download to the Hugging Face cache on the first `reconstruct`, at a pinned revision.
 
-`download_weights.sh` downloads from Hugging Face and can be interrupted and re-run safely. It resumes partial downloads, pins each source to a fixed revision, and checks every file's size and sha256 before moving it into `checkpoints/`. The main model comes from Naver's official repository. Naver doesn't publish the retrieval files there, so those come from community copies on Hugging Face, with a second repository as a backup. If a file can't be verified, the script stops.
+## Reconstruct on a cloud GPU
+
+If your card has less than 12 GB, run the pipeline in a notebook and bring the scene back:
+
+1. **Kaggle (free T4, 15 GB): start here.** Takes up to 101 keyframes.
+2. **Colab Pro (A100): for a sharper result.** Takes up to 400 keyframes.
+
+`setup_wsl.sh` needs conda, so in the notebook install with pip instead, keeping the notebook's own PyTorch. Set `TORCH_CUDA_ARCH_LIST` to `7.5` on a T4 or `8.0` on an A100:
+
+```bash
+git clone https://github.com/SoloBeing/AtomSpace.git && cd AtomSpace
+pip install "mapanything @ git+https://github.com/facebookresearch/map-anything@3d10cf7a3016fc0f9bb13a071ee66c47b10be0d9" "pycolmap==4.2.1"
+TORCH_CUDA_ARCH_LIST=7.5 MAX_JOBS=2 pip install --no-build-isolation git+https://github.com/nerfstudio-project/gsplat.git@v1.5.3
+pip install -e pipeline
+atomspace run myroom path/to/video.mp4   # the keyframe limit follows the notebook's GPU
+```
+
+Then download `scenes/myroom/` and carry on locally with `atomspace scale`, `navmesh` and `bundle`.
 
 ## Troubleshooting
 
@@ -32,7 +48,6 @@ The GPU stages (`reconstruct`, `splat`) need an NVIDIA card from the RTX 20 seri
 | `no kernel image is available for execution on the device` | PyTorch isn't the cu128 build. Re-run `pip install -r env/requirements-gpu.txt`. |
 | `nvidia-smi` not found in WSL | Update the Windows NVIDIA driver, then run `wsl --shutdown` and reopen. |
 | gsplat build fails with an `nvcc` error | Run `conda activate atomspace` first so `CUDA_HOME` points at CUDA 12.8. |
-| curope build fails | Safe to ignore. MASt3R falls back to a slower PyTorch path. |
 | gsplat build dies with `Killed` | Out of RAM during compilation. Re-run with fewer jobs: `MAX_JOBS=2 bash env/setup_wsl.sh`. |
 | `ImportError: libGL.so.1` | `sudo apt install -y libgl1 libglib2.0-0` |
 | `.splat` / `.ply` / video files are tiny text files starting with `version https://git-lfs` | git-lfs wasn't installed when you cloned. `sudo apt install -y git-lfs && git lfs install && git lfs pull` |

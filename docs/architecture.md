@@ -10,7 +10,7 @@ That's where AtomSpace is today. The bigger goal is Google Maps for indoors: hol
 
 | Built today | Long-term |
 |---|---|
-| Video ingestion with blur and duplicate filtering | ARKit/ARCore and LiDAR fast track for capture |
+| Video ingestion with blur and duplicate filtering, and sensor capture: ARKit poses + LiDAR depth via Stray Scanner | ARKit/ARCore and LiDAR fast track for capture |
 | MapAnything reconstruction + bundle adjustment (poses + dense points) | AI auto-tagging of POIs |
 | 3D Gaussian splat for visuals | Multi-level navmesh, including stairs |
 | Navmesh for collision, A* walking routes with a floor ribbon | VPS indexer (`vps_index.bin`) |
@@ -23,7 +23,7 @@ That's where AtomSpace is today. The bigger goal is Google Maps for indoors: hol
 This is the complete product we're aiming for. Everything marked `planned` hasn't been built yet, and its design may change.
 
 ```
-CAPTURE    any phone video  ·  sensor capture: ARKit/ARCore + LiDAR (planned)
+CAPTURE    any phone video  ·  iPhone LiDAR via Stray Scanner  ·  ARCore (planned)  ·  sensor capture: ARKit/ARCore + LiDAR (planned)
     │
     ▼
 BUILD      ingest → reconstruct → splat
@@ -53,9 +53,18 @@ The same bundle serves both sides, so a scene built for the web viewer can later
         │ .mp4
         ▼
 [1] INGEST         probe metadata → choose track → slice frames → drop blurry → drop near-duplicates
+        │          fast track (poses AND depth present): copies the recording's sidecars
+        │          into raw/, slices by frame index with the filters on a 6 fps-equivalent
+        │          stride, and records each keyframe's source_index
         │ frames/*.jpg (≤ profile.max_keyframes) + ingest.json
         ▼
-[2] RECONSTRUCT    fallback (default): MapAnything (Apache-2.0 weights) → poses, intrinsics,
+[2] RECONSTRUCT    fast track: the device's poses, intrinsics and depth go to MapAnything
+        │          as inputs (OpenCV cam2world, is_metric_scale set), so it completes what
+        │          the sensor could not reach instead of solving the room from scratch.
+        │          Bundle adjustment then refines poses with the measured intrinsics held
+        │          fixed. Gates on camera shift and frame scale decide whether the scene may
+        │          be called metric; logs/sensor_track.json and recon/world_up.json record it.
+                   default track:    fallback (default): MapAnything (Apache-2.0 weights) → poses, intrinsics,
         │          dense points in one pass → COLMAP bundle adjustment (SIFT) sharpens the poses
         │          fast track (planned): ARKit/ARCore poses + LiDAR depth from capture sidecars
         │ recon/transforms.json + recon/dense_points.ply   (recon space, roughly metric)
@@ -66,7 +75,8 @@ The same bundle serves both sides, so a scene built for the web viewer can later
     dense points                        │
         │ bundle/scene.splat            ▼
         │                         [5] NAVMESH
-        │                             floor RANSAC (camera up picks the floor) → align
+        │                             floor RANSAC (camera up picks the floor), or the
+        │                             recorded gravity on the sensor track → align
         │                             +Y up → occupancy grid (ankle → head height) →
         │                             eroded by 0.15 m agent radius → outlines → triangles
         │                               │ bundle/navmesh.json + recon/world.json
@@ -120,3 +130,11 @@ Keyframes stop at 101 below 24 GB because that's what MapAnything fits on a 15 G
 | Profiles by VRAM, not by GPU model | Limits follow available memory, so bigger cards get better quality |
 | WSL2, no Docker | CUDA extensions build cleanly with gcc; no Docker GPU setup on Windows |
 | Navmesh polygons store neighbours | A* routes run on any scene's navmesh without extra data |
+| Sensor geometry is given to MapAnything, not reconciled afterwards | It accepts `camera_poses`, `intrinsics` and `depth_z` per view; the accuracy improves with them, and the previous design's similarity fit existed only because MASt3R refused known poses (`assert False, 'inverse kinematic chain not yet implemented'`, sparse_ga.py:247) |
+| Unmeasured depth is passed as zero | The model defines validity as `depth > 0`, normalises over non-zero pixels, and its training sparsifies real depth by zeroing it. There is no input mask key, and NaN would spread through the `depth_z` to `depth_along_ray` norm |
+| Depth is resampled nearest-neighbour | Any smoother interpolation blends a measured pixel with the zero beside it and hands the model a surface the sensor never saw |
+| Bundle adjustment holds the device's intrinsics fixed on this track | Sharing one camera would replace a measured principal point with the image centre and re-solve a measured focal, bending reprojections toward the frame edges |
+| The gate covers BA's frame scale, not just camera shift | The remap divides that scale out, so without it a mis-sized room ships stamped metric; a near-uniform error barely moves a camera |
+| The fast track needs poses *and* depth | Stray Scanner cannot record one without the other, so poses alone means an incomplete folder, and the vision path handles it rather than failing mid-run |
+| A rotation flag is refused on the fast track | ffmpeg applies it to the frames while the odometry intrinsics and depth maps stay in the sensor's own orientation |
+| Lens distortion is ignored | MapAnything's intrinsics are strict pinhole and COLMAP is seeded PINHOLE; this carries the vision path's existing assumption rather than adding a new one |

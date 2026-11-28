@@ -26,6 +26,7 @@ AtomSpace/
 │   │   ├── gpu.py                # VRAM detection, profile selection, gpu_stage() logging
 │   │   ├── bundle.py             # writes manifest.json, validates bundle against schemas/
 │   │   ├── ingest/
+│   │   │   ├── stray.py          # Stray Scanner recordings: odometry, depth, confidence
 │   │   │   ├── probe.py          # ffprobe metadata + sensor sidecar detection
 │   │   │   ├── route.py          # fallback (default) vs fast track
 │   │   │   ├── slice.py          # ffmpeg frame extraction
@@ -33,6 +34,8 @@ AtomSpace/
 │   │   │   └── dedupe.py         # motion-based keyframe selection, capped by profile
 │   │   ├── reconstruct/
 │   │   │   ├── mapanything_sfm.py  # MapAnything poses + dense points, COLMAP bundle adjustment
+│   │   │   ├── lidar.py          # depth unprojection, intrinsics rescale, point colours
+│   │   │   ├── cloud.py          # voxel thinning shared by both tracks
 │   │   │   ├── sensor_track.py   # fast track: ARKit/ARCore poses + LiDAR depth
 │   │   │   ├── export.py         # Reconstruction → transforms.json + dense_points.ply
 │   │   │   └── scale.py          # user scale reference → recon-to-meters factor

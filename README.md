@@ -71,6 +71,35 @@ atomspace navmesh myroom && atomspace bundle myroom
 
 `--a` and `--b` are two points in reconstruction space, and `--distance` is their real separation in metres. The viewer's scale tool (`&admin`) picks them by clicking. Each stage reruns on its own: `atomspace {ingest,reconstruct,splat,scale,navmesh,bundle} <scene>`.
 
+## Capture with LiDAR instead
+
+If someone has an iPhone with LiDAR, [Stray Scanner](https://apps.apple.com/us/app/stray-scanner/id1557051662)
+(free, iOS 18.6+) records ARKit's camera path and the sensor's depth alongside the video.
+Those poses are already in metres and already square with gravity, so the scene comes out
+metric with **no scale step at all**, and MapAnything is given the measurements as input
+rather than having to infer them.
+
+Copy the recording folder off the phone and hand it to the same command:
+
+```bash
+atomspace run myroom path/to/<recording-folder>   # the folder with rgb.mp4 and odometry.csv
+atomspace navmesh myroom && atomspace bundle myroom
+```
+
+The run prints how far bundle adjustment moved the cameras from the poses the phone measured,
+how much it disagreed about the size of the room, and how far apart the measured and modelled
+clouds ended up. If either of the first two is too large the scene is deliberately left
+unscaled rather than labelled metric, and you can recapture or set a scale reference by hand.
+
+Three things worth knowing. Reconstruct still needs a 12 GB GPU, because the model still runs
+— the LiDAR improves the result, it does not make it cheaper. Ingest and reconstruct have to
+run on the same machine, since `scenes/*/raw/` is gitignored and the sidecars live there. And
+a recording made while the phone rotated mid-capture is refused on this path, because the
+rotation would be applied to the frames but not to the depth maps.
+
+Plain phone video keeps working exactly as before, and is still how you capture on any other
+device.
+
 ## Controls
 
 | Action | Laptop | Phone |

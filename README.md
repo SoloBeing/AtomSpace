@@ -141,7 +141,6 @@ cd viewer && npx tsc --noEmit && npx vitest run         # 57 tests
 
 Each video plays through the 400 frames we kept from one room's phone video. On the left is the real frame. On the right is our splat, rendered from a camera moved 0.5 m to the right and 0.3 m up: a spot the phone never was. So you're seeing the room as a 3D model from a new angle, not a copy of the video. Things very close to the moved camera can smear, because the phone never saw them from that side.
 
-Click a picture to open its video.
 
 **Clite**
 

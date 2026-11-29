@@ -2,7 +2,7 @@
 
 ## Goal
 
-Floor plans are hard to read, and they don't look anything like the place you're standing in. So what if a building came with a link instead? Open it and you're inside a walkable, photorealistic 3D copy. Look around in first person, search for a room or an item, and fly straight to it.
+Floor plans are hard to read, and they don't look anything like the place you're standing in. So what if a building came with a link instead? Open it and you're inside a walkable, photorealistic 3D copy. Look around in first person, search for a room or an item, and follow walking directions straight to it.
 
 That's where AtomSpace is today. The bigger goal is Google Maps for indoors: hold up your phone and follow walking directions through its camera to wherever you're headed.
 
@@ -13,9 +13,10 @@ That's where AtomSpace is today. The bigger goal is Google Maps for indoors: hol
 | Video ingestion with blur and duplicate filtering | ARKit/ARCore and LiDAR fast track for capture |
 | MapAnything reconstruction + bundle adjustment (poses + dense points) | AI auto-tagging of POIs |
 | 3D Gaussian splat for visuals | Multi-level navmesh, including stairs |
-| Navmesh for collision, A* walking routes with a floor ribbon | VPS indexer (`vps_index.bin`) |
-| Free-roam viewer with dead-stop collision | In-person AR HUD |
+| Navmesh for collision, A* walking routes shown as green arrows | VPS indexer (`vps_index.bin`) |
+| First-person viewer that slides along walls and furniture | In-person AR HUD |
 | Manual POI tagging + fuzzy search + fly-to | |
+| Plan view and a minimap that follows you | |
 | Doorway portals between scenes | |
 
 ## Long-term architecture
@@ -32,7 +33,7 @@ BUILD      ingest → reconstruct → splat
            VPS indexer (planned)
     │
     ▼
-BUNDLE     manifest.json · scene.splat · navmesh.json · pois.json
+BUNDLE     manifest.json · scene.splat · navmesh.json · pois.json · topview.png
            vps_index.bin (planned)
     │
     ├──────────────────────────────┐
@@ -40,8 +41,8 @@ BUNDLE     manifest.json · scene.splat · navmesh.json · pois.json
 WEB VIEWER                     IN-PERSON AR (planned)
 explore from anywhere          navigate on site
 free roam · search · fly-to    VPS: find the phone's position
-A* route ribbon · portals       A* route to the destination
-                               AR HUD: directions through the camera
+A* route arrows · minimap      A* route to the destination
+portals between rooms          AR HUD: directions through the camera
 ```
 
 The same bundle serves both sides, so a scene built for the web viewer can later guide people through the real building. Navmesh polygons store their neighbours, which is what the viewer's A* routes run on.
@@ -72,12 +73,14 @@ The same bundle serves both sides, so a scene built for the web viewer can later
         │                               │ bundle/navmesh.json + recon/world.json
         └───────────────┬───────────────┘
                         ▼
-[6] BUNDLE         manifest.json + empty pois.json if new; everything validated against schemas/
+[6] BUNDLE         manifest.json + empty pois.json if new; topview.png plan view once scaled;
+                   everything validated against schemas/
                         │
                         ▼
 [7] VIEWER         Three.js + gaussian-splats-3d
-                   WASD free-roam · navmesh dead stop · POI pins · search · fly-to
-                   A* directions · doorway portals to other scenes · footstep sounds
+                   WASD free-roam · navmesh collision (slides along edges) · POI pins · search
+                   fly-to · A* + funnel directions as green arrows · minimap · doorway portals
+                   to other scenes · footstep sounds
                    admin (?admin): scale tool, POI editor, route tool, navmesh overlay
 ```
 
@@ -93,7 +96,7 @@ MapAnything's output is only roughly metric, so scale comes from the user: click
 
 ## Collision
 
-There's no physics engine. Each frame the controls propose a move, and `NavmeshGuard.tryMove` checks whether the new position is still on the navmesh. If it isn't, the camera doesn't move at all: a dead stop, with no sliding along walls. On the navmesh, the camera is snapped to floor height + 1.6 m.
+There's no physics engine. Each frame the controls propose a move, and `NavmeshGuard.tryMove` checks whether the new position is still on the navmesh. If it isn't, the move slides along the navmesh edge it hit (only the part of the step running along that edge), so you glide along a wall or desk instead of sticking to it. Only if even that slide would leave the navmesh does the camera stop. On the navmesh, the camera is snapped to floor height + 1.6 m.
 
 ## GPU profiles
 
@@ -116,7 +119,8 @@ Keyframes stop at 101 below 24 GB because that's what MapAnything fits on a 15 G
 | MapAnything + bundle adjustment instead of MASt3R or COLMAP alone | MASt3R's licence is non-commercial; COLMAP + GLOMAP failed on one of our own rooms; bundle adjustment removes the streaks a feed-forward model's poses leave in the splat |
 | User-supplied metric scale | Simple and reliable; no dependency on phone sensors |
 | Pure-vision track is the default | Works with any phone; the sensor track will be a speedup when data exists |
-| Dead-stop collision instead of wall sliding | Predictable, trivial to implement, no physics engine |
+| Navmesh collision instead of a physics engine | One check per step against data we already have; sliding along edges keeps walking smooth |
 | Profiles by VRAM, not by GPU model | Limits follow available memory, so bigger cards get better quality |
 | WSL2, no Docker | CUDA extensions build cleanly with gcc; no Docker GPU setup on Windows |
-| Navmesh polygons store neighbours | A* routes run on any scene's navmesh without extra data |
+| Navmesh polygons store neighbours | A* routes run on any scene's navmesh without extra data; the funnel algorithm then straightens them |
+| Rooms as separate scenes joined by doorway POIs | Each room reconstructs on its own; a merged multi-room model isn't built yet |

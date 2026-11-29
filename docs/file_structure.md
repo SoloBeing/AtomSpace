@@ -15,7 +15,7 @@ AtomSpace/
 │   ├── setup_wsl.sh              # checks GPU (≥ sm_75, ≥ 4 GB), installs MapAnything + pycolmap, builds gsplat
 │   └── smoke_test.py             # GPU/arch/profile check, gsplat forward+backward, MapAnything + pycolmap import
 │
-├── docs/images/                  # README figures
+├── docs/images/logo.png           # README logo
 ├── test/clite101/frames/         # sample data: 101 keyframes of the Clite room, see test/README.md
 │
 ├── pipeline/                     # Python: video → scene bundle
@@ -24,7 +24,7 @@ AtomSpace/
 │   │   ├── cli.py                # run | ingest | reconstruct | splat | scale | navmesh | bundle
 │   │   ├── config.py             # VRAM profiles, stage settings, ScenePaths (every file location)
 │   │   ├── gpu.py                # VRAM detection, profile selection, gpu_stage() logging
-│   │   ├── bundle.py             # writes manifest.json, validates bundle against schemas/
+│   │   ├── bundle.py             # writes manifest.json + topview.png, validates bundle against schemas/
 │   │   ├── ingest/
 │   │   │   ├── probe.py          # ffprobe metadata + sensor sidecar detection
 │   │   │   ├── route.py          # fallback (default) vs fast track
@@ -42,7 +42,8 @@ AtomSpace/
 │   │   └── navmesh/
 │   │       ├── floor.py          # RANSAC floor + align to +Y up
 │   │       ├── obstacles.py      # occupancy grid between ankle and head height; walked floor kept free
-│   │       └── polygonize.py     # 0.15 m erosion → outlines → triangles → navmesh dict
+│   │       ├── polygonize.py     # 0.15 m erosion → outlines → triangles → navmesh dict
+│   │       └── topview.py        # plan view for the minimap: 5 cm cells coloured by height
 │   └── tests/                    # blur, dedupe, floor, gpu, ingest, navmesh, reconstruct, splat
 │
 ├── viewer/                       # Three.js web client (runs on any machine)
@@ -61,16 +62,16 @@ AtomSpace/
 │       ├── controls/
 │       │   ├── firstPerson.ts    # WASD + mouse look, Shift to sprint, Space to jump, proposes moves
 │       │   ├── touch.ts          # phone controls: left thumb walks, right thumb looks
-│       │   ├── navmeshGuard.ts   # lookahead dead stop + floor snap
+│       │   ├── navmeshGuard.ts   # lookahead collision: slides along edges, floor snap
 │       │   └── sounds.ts         # synthesised footstep, jump and landing sounds
 │       ├── nav/
-│       │   ├── pathfinder.ts     # A* over navmesh polygons
+│       │   ├── pathfinder.ts     # A* over navmesh polygons + funnel algorithm
 │       │   ├── directions.ts     # route from where you stand to a POI, updated as you walk
-│       │   └── routeLine.ts      # route ribbon on the floor
+│       │   └── routeLine.ts      # route as green chevrons flowing toward the destination
 │       ├── poi/
 │       │   ├── search.ts         # fuzzy search (name, aliases, category)
 │       │   ├── flyTo.ts          # camera flight to a POI
-│       │   └── pins.ts           # 3D pins with labels
+│       │   └── pins.ts           # 3D pins with labels; doorway POIs glow
 │       ├── admin/
 │       │   ├── panel.ts          # shared admin side panel
 │       │   ├── scaleTool.ts      # two points + distance → `atomspace scale` command
@@ -84,11 +85,13 @@ AtomSpace/
 │           ├── portal.ts         # offers to walk through a doorway into another scene
 │           ├── worldCarousel.ts  # chooser at the bare address, and the link back to it
 │           ├── loadingScreen.ts  # shown while a scene loads
+│           ├── portalVortex.ts   # swirling portal shown when arriving through a doorway
+│           ├── minimap.ts        # round map that follows you: plan view, navmesh, POIs, route, your arrow
 │           ├── controlsHint.ts   # controls hint
 │           ├── fpsCounter.ts     # on-screen FPS counter
 │           └── styles.css
 │
-├── scenes/worlds.json            # the worlds offered in the carousel
+├── scenes/worlds.json            # optional, not in the repo: the worlds offered in the carousel (see README)
 ├── scenes/<name>/                # one folder per captured space
 │   ├── ingest.json               # video metadata, track, keyframe list
 │   ├── raw/                      # input video                               (gitignored)
@@ -101,6 +104,7 @@ AtomSpace/
 │       ├── scene.splat
 │       ├── navmesh.json          # absent until metric scale is set
 │       ├── pois.json
+│       ├── topview.png           # plan view for the minimap, once the scene is scaled
 │       └── thumbnail.jpg         # optional: a screenshot for the carousel card
 │
 ├── schemas/                      # contract between pipeline and viewer

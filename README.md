@@ -6,7 +6,11 @@ Got a phone and a room? Walk around filming for a minute or two, run one command
 
 Or watch a 26-second walk through Clite first (click to play): labels on things, the minimap, and a route to the projector.
 
-[![Walking through Clite in the live app](docs/images/walkthrough.jpg)](docs/videos/walkthrough.mp4)
+
+
+https://github.com/user-attachments/assets/d14753c5-e5fa-4c8d-9735-40d3218f8a68
+
+
 
 ## What you can do
 

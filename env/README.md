@@ -2,6 +2,8 @@
 
 The GPU stages (`reconstruct`, `splat`) need an NVIDIA card from the RTX 20 series (Turing) or newer. `splat` needs 4 GB of VRAM (8 GB recommended); `reconstruct` needs 12 GB, so on a smaller card run it in the cloud (below). They run in WSL2 on Windows, or on native Linux.
 
+Heads-up: we haven't re-run the local setup below since switching reconstruction to MapAnything. The cloud route further down is the one we've tested end to end, on a Kaggle T4 and a Colab A100.
+
 ## Setup (once per machine)
 
 1. **Windows:** install the latest NVIDIA Game Ready or Studio driver. Don't install a driver inside WSL, because it picks up the Windows driver.

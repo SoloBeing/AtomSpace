@@ -12,7 +12,7 @@ The [MIT License](LICENSE) covers AtomSpace's own code only. Everything below ke
 | [DINOv2](https://github.com/facebookresearch/dinov2) | Apache-2.0 | MapAnything's image encoder |
 | [COLMAP](https://github.com/colmap/colmap) / [pycolmap](https://pypi.org/project/pycolmap/) | BSD-3-Clause | Bundle adjustment |
 
-Our changes to these components: none to their source. At runtime `reconstruct` swaps in a chunked DINOv2 encoder call so ~100 views fit on a 15 GB GPU (`pipeline/atomspace/reconstruct/mapanything_sfm.py`).
+Our changes to these components: none to their source. At runtime `reconstruct` swaps in a chunked DINOv2 encoder call (8 images at a time), moves the encoder to the CPU once it's done, and allows only the memory-efficient and flash attention kernels, so ~100 views fit on a 15 GB GPU (`pipeline/atomspace/reconstruct/mapanything_sfm.py`).
 
 ## Viewer
 
@@ -37,4 +37,4 @@ Our changes to these components: none to their source. At runtime `reconstruct` 
 
 ## Images and sample data
 
-The files in `docs/images/` and `test/` show real rooms and are **not** covered by the MIT License. They are included only so this project can be evaluated and its results reproduced. The architecture diagram in `docs/images/` is the exception and may be reused with the code.
+The logo in `docs/images/` and the sample frames in `test/`, which show a real room, are **not** covered by the MIT License. They are included only so this project can be evaluated and its results reproduced.

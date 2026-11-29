@@ -4,6 +4,10 @@ Got a phone and a room? Walk around filming for a minute or two, run one command
 
 **[Try it now :D!](https://atomspace-deploy.vercel.app/)**
 
+Or watch a 26-second walk through Clite first (click to play): labels on things, the minimap, and a route to the projector.
+
+[![Walking through Clite in the live app](docs/images/walkthrough.jpg)](docs/videos/walkthrough.mp4)
+
 ## What you can do
 
 The live demo is three rooms of our college, each filmed on a phone and joined by their doorways: Clite, Lab and Classroom.

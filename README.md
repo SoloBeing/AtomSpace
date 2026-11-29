@@ -137,15 +137,27 @@ Click a picture to open its video.
 
 **Clite**
 
-[![Clite: real frame next to our splat from a moved camera](docs/images/clite-real-vs-splat.jpg)](docs/videos/clite-real-vs-splat.mp4)
+
+
+https://github.com/user-attachments/assets/db15ac3f-2413-43d3-b45a-a9c7592cb3ec
+
+
 
 **Lab**
 
-[![Lab: real frame next to our splat from a moved camera](docs/images/lab-real-vs-splat.jpg)](docs/videos/lab-real-vs-splat.mp4)
+
+
+https://github.com/user-attachments/assets/3c434a2f-aae2-4cca-ba92-dcd4fff4cd60
+
+
 
 **Classroom**
 
-[![Classroom: real frame next to our splat from a moved camera](docs/images/classroom-real-vs-splat.jpg)](docs/videos/classroom-real-vs-splat.mp4)
+
+
+https://github.com/user-attachments/assets/aa4cd167-7fd5-4605-afe4-8a163d3106f2
+
+
 
 ## License
 

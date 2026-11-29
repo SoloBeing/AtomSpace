@@ -5,6 +5,3 @@
 *.ply filter=lfs diff=lfs merge=lfs -text
 *.mp4 filter=lfs diff=lfs merge=lfs -text
 *.mov filter=lfs diff=lfs merge=lfs -text
-
-# Small demo videos stay in plain git so a clone needs no LFS
-docs/videos/*.mp4 -filter -diff -merge binary

@@ -15,8 +15,7 @@ AtomSpace/
 │   ├── setup_wsl.sh              # checks GPU (≥ sm_75, ≥ 4 GB), installs MapAnything + pycolmap, builds gsplat
 │   └── smoke_test.py             # GPU/arch/profile check, gsplat forward+backward, MapAnything + pycolmap import
 │
-├── docs/images/                  # README logo + video stills
-├── docs/videos/                  # walkthrough of the live app + real frame vs our splat per room (plain git, not LFS)
+├── docs/images/logo.png           # README logo
 ├── test/clite101/frames/         # sample data: 101 keyframes of the Clite room, see test/README.md
 │
 ├── pipeline/                     # Python: video → scene bundle

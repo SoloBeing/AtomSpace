@@ -43,19 +43,19 @@ Open `http://localhost:5173/?scene=<name>`. Add `&admin` for the scale and POI t
 
 ## Reconstruct the sample scene
 
-[`test/testroom/frames/`](test/README.md) holds the 101 keyframes from our test room, so you can skip capture and ingest:
+[`test/clite101/frames/`](test/README.md) holds 101 keyframes from the video of Clite, the first room in the live demo, so you can skip capture and ingest:
 
 ```bash
-cp -r test/testroom/frames scenes/testroom/
-atomspace reconstruct testroom
-atomspace splat testroom
-atomspace bundle testroom
+cp -r test/clite101/frames scenes/clite101/
+atomspace reconstruct clite101
+atomspace splat clite101
+atomspace bundle clite101
 cd viewer && npm install && npm run dev
 ```
 
-Then open `http://localhost:5173/?scene=testroom`. `scenes/testroom/ingest.json` is already in the repository and lists the keyframes.
+Then open `http://localhost:5173/?scene=clite101`. `scenes/clite101/ingest.json` is already in the repository and lists the keyframes.
 
-Expect a result like Room-2 in the live demo, including the eye-level black band, because this capture was tilted down throughout. Room-1 shows what a better capture can do.
+Expect a recognisable Clite that's a little softer than the live demo, which was built from 400 keyframes of the same video. On a free Kaggle T4, `reconstruct` and `splat` took about 23 minutes together in our run. The scene opens without collision until you set its scale (see below).
 
 ## Reconstruct your own space
 
@@ -96,7 +96,7 @@ To offer a choice of worlds, add `worlds.json` beside the scene folders. Visitor
 ```json
 {
   "format_version": 1,
-  "worlds": [{ "scene": "testroom", "name": "Test Room" }]
+  "worlds": [{ "scene": "clite101", "name": "Clite" }]
 }
 ```
 

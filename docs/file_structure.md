@@ -16,7 +16,7 @@ AtomSpace/
 │   └── smoke_test.py             # GPU/arch/profile check, gsplat forward+backward, MapAnything + pycolmap import
 │
 ├── docs/images/                  # README figures
-├── test/testroom/frames/         # sample data: 101 keyframes, see test/README.md
+├── test/clite101/frames/         # sample data: 101 keyframes of the Clite room, see test/README.md
 │
 ├── pipeline/                     # Python: video → scene bundle
 │   ├── pyproject.toml            # package metadata, dependencies, defines the `atomspace` command

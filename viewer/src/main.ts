@@ -14,14 +14,14 @@ import { createRouteLine } from './nav/routeLine';
 import { flyTo } from './poi/flyTo';
 import { createPins } from './poi/pins';
 import { createPoiSearch } from './poi/search';
-import { loadScene, loadWorlds, type Poi, prefetchScene, preloadThumbnails, type Vec3 } from './scene/loader';
+import { loadScene, loadWorlds, type Poi, preloadThumbnails, type Vec3 } from './scene/loader';
 import { createSplatViewer } from './scene/splatRenderer';
 import { mountControlsHint } from './ui/controlsHint';
 import { mountFpsCounter } from './ui/fpsCounter';
 import { mountLoadingScreen } from './ui/loadingScreen';
 import { mountMinimap } from './ui/minimap';
 import { mountPoiCard } from './ui/poiCard';
-import { mountPortalPrompt, portalInReach, portalScenes, portalUrl } from './ui/portal';
+import { mountPortalPrompt, portalInReach, portalUrl } from './ui/portal';
 import { formatDistance, mountRouteStatus } from './ui/routeStatus';
 import { mountSearchBar } from './ui/searchBar';
 import { mountWorldCarousel, mountWorldsLink } from './ui/worldCarousel';
@@ -44,12 +44,6 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   const viewer = await createSplatViewer(app, bundle, startPosition, loading.setProgress);
   if (arrival) faceArrival(viewer.camera, arrival);
   loading.remove();
-  // While this room is explored, download the rooms its doorways lead to, so going through is quick.
-  if (!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) {
-    void (async () => {
-      for (const next of portalScenes(bundle.pois)) await prefetchScene(next).catch(() => {});
-    })();
-  }
 
   const controls = new FirstPersonControls(viewer.camera, viewer.domElement);
   const sounds = new WalkSounds();

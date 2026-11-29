@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Poi } from '../scene/loader';
-import { portalInReach, portalScenes, portalUrl } from './portal';
+import { portalInReach, portalUrl } from './portal';
 
 const poi = (id: string, x: number, z: number, portal?: Poi['portal']): Poi => ({
   id,
@@ -25,17 +25,5 @@ describe('portals', () => {
     expect(portalUrl(door, new URLSearchParams('scene=clite'))).toBe('?scene=arkit-1&via=1&arrive=back-door');
     expect(portalUrl(farDoor, new URLSearchParams('scene=clite&admin'))).toBe('?scene=arkit-2&via=1&admin=');
     expect(new URLSearchParams(portalUrl(farDoor, new URLSearchParams('admin'))).has('admin')).toBe(true);
-  });
-});
-
-describe('portalScenes', () => {
-  it('lists each doorway destination once and skips ordinary POIs', () => {
-    const pois = [
-      { id: 'a', name: 'Door', position: [0, 0, 0], source: 'manual', portal: { scene: 'lab' } },
-      { id: 'b', name: 'Desk', position: [1, 0, 0], source: 'manual' },
-      { id: 'c', name: 'Back door', position: [2, 0, 0], source: 'manual', portal: { scene: 'lab' } },
-      { id: 'd', name: 'Side door', position: [3, 0, 0], source: 'manual', portal: { scene: 'classroom' } },
-    ] as Poi[];
-    expect(portalScenes(pois)).toEqual(['lab', 'classroom']);
   });
 });

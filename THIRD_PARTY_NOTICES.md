@@ -37,4 +37,4 @@ Our changes to these components: none to their source. At runtime `reconstruct` 
 
 ## Images and sample data
 
-The logo in `docs/images/` and the sample frames in `test/`, which show a real room, are **not** covered by the MIT License. They are included only so this project can be evaluated and its results reproduced.
+The logo and room pictures in `docs/images/`, the videos in `docs/videos/`, and the sample frames in `test/`, which show real rooms, are **not** covered by the MIT License. They are included only so this project can be evaluated and its results reproduced.

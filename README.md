@@ -129,6 +129,24 @@ cd pipeline && pip install -e ".[dev]" && pytest -q     # 48 tests, no GPU neede
 cd viewer && npx tsc --noEmit && npx vitest run         # 57 tests
 ```
 
+## Real video vs our 3D model
+
+Each video plays through the 400 frames we kept from one room's phone video. On the left is the real frame. On the right is our splat, rendered from a camera moved 0.5 m to the right and 0.3 m up: a spot the phone never was. So you're seeing the room as a 3D model from a new angle, not a copy of the video. Things very close to the moved camera can smear, because the phone never saw them from that side.
+
+Click a picture to open its video.
+
+**Clite**
+
+[![Clite: real frame next to our splat from a moved camera](docs/images/clite-real-vs-splat.jpg)](docs/videos/clite-real-vs-splat.mp4)
+
+**Lab**
+
+[![Lab: real frame next to our splat from a moved camera](docs/images/lab-real-vs-splat.jpg)](docs/videos/lab-real-vs-splat.mp4)
+
+**Classroom**
+
+[![Classroom: real frame next to our splat from a moved camera](docs/images/classroom-real-vs-splat.jpg)](docs/videos/classroom-real-vs-splat.mp4)
+
 ## License
 
 AtomSpace's own code is under the [MIT License](LICENSE).

@@ -26,7 +26,7 @@ A few things worth knowing:
 ### Requirements
 
 - **Viewer and CPU stages:** Node 20+, Python 3.10+, any modern browser.
-- **GPU stages (`reconstruct`, `splat`):** an NVIDIA GPU from the RTX 20 series or newer on WSL2 or Linux. `splat` needs 4 GB of VRAM (8 GB recommended); `reconstruct` needs 12 GB, so on a smaller card run it on Kaggle or Colab (see [env/README.md](env/README.md)).
+- **GPU stages (`reconstruct`, `splat`):** an NVIDIA GPU of the Turing generation or newer (e.g. T4, RTX 20 series and up, A100). We ran them in the cloud: a free Kaggle T4 (16 GB) handles 101 keyframes, and a Colab A100 (40 or 80 GB) handles 400, which is what the live rooms use. `reconstruct` needs at least 12 GB; `splat` alone runs from 4 GB. See [env/README.md](env/README.md).
 
 ### Clone
 

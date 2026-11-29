@@ -60,7 +60,7 @@ export async function createSplatViewer(
   new THREE.Matrix4().fromArray(bundle.manifest.world_from_recon).decompose(position, rotation, scale);
   await splats.addSplatScene(bundle.splatUrl, {
     showLoadingUI: false,
-    splatAlphaRemovalThreshold: 5,
+    splatAlphaRemovalThreshold: 25,
     position: position.toArray(),
     rotation: rotation.toArray(),
     scale: scale.toArray(),

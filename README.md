@@ -2,7 +2,24 @@
 
 Got a phone and a room? Walk around filming for a minute or two, run one command, and step inside your own space in the browser. AtomSpace is still in its early stages, so expect a few rough edges!
 
-**[Try it now :D!](https://atomspace-deploy.vercel.app/?scene=friendroom-r30)**
+**[Try it now :D!](https://atomspace-deploy.vercel.app/)**
+
+## What you can do
+
+The live demo is three rooms of our college, each filmed on a phone and joined by their doorways: Clite, Lab and Classroom.
+
+- **Walk around** in first person, with collision, so you stay on the floor and out of the furniture.
+- **Click a point of interest** (a pin with a label) to see what it is and how far away it is.
+- **Search** for something by name, like "projector" or "bag rack". Typos are fine.
+- **Get directions:** a trail of green arrows leads you around desks and shelves to whatever you picked, and updates as you walk.
+- **Check the minimap** in the corner to see where you are and which way you're facing.
+- **Walk up to a glowing doorway** and it offers to take you into the next room.
+
+A few things worth knowing:
+
+- Each room is a 47–60 MB download, so it takes about 20–30 seconds to open on home Wi-Fi.
+- If the loading screen gets stuck, refresh the page. A dropped download doesn't recover on its own yet.
+- On a laptop with two graphics cards, make sure the browser uses the fast one. On Windows: Settings → System → Display → Graphics → your browser → High performance. On the built-in graphics we saw about 25 FPS instead of 90–110.
 
 ## Setup
 
@@ -31,6 +48,8 @@ python env/smoke_test.py
 
 `setup_wsl.sh` needs conda, so it doesn't work on Kaggle or Colab. For those, see [Reconstruct on a cloud GPU](env/README.md#reconstruct-on-a-cloud-gpu).
 
+Heads-up: we haven't re-run `setup_wsl.sh` since switching reconstruction to MapAnything. The cloud route above is the one we've tested end to end (Kaggle T4 and Colab A100).
+
 ### Viewer
 
 ```bash
@@ -39,7 +58,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173/?scene=<name>`. Add `&admin` for the scale and POI tools, which only work on the dev server.
+Open `http://localhost:5173/?scene=<name>`. Add `&admin` for the admin tools: the scale tool, the POI editor (including doorways to other scenes), a route tester and a navmesh overlay. Saving POIs only works on the dev server.
 
 ## Reconstruct the sample scene
 
@@ -79,6 +98,7 @@ atomspace navmesh myroom && atomspace bundle myroom
 | Sprint | Hold Shift | Not available |
 | Jump | Space | Not available |
 | Look | Click the scene, then move the mouse | Right thumb |
+| Mute sounds | M | Not available |
 | Free the cursor | Esc | Not needed |
 
 ## Deploy
@@ -105,8 +125,8 @@ A world's card shows `bundle/thumbnail.jpg` from its scene, or a plain backgroun
 ## Tests
 
 ```bash
-cd pipeline && pip install -e ".[dev]" && pytest -q     # 45 tests, no GPU needed
-cd viewer && npx tsc --noEmit && npx vitest run         # 54 tests
+cd pipeline && pip install -e ".[dev]" && pytest -q     # 48 tests, no GPU needed (one is skipped without PyTorch)
+cd viewer && npx tsc --noEmit && npx vitest run         # 57 tests
 ```
 
 ## License

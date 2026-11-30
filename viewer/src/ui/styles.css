@@ -232,39 +232,142 @@ body {
 
 
 .worlds {
-  --card-width: min(560px, 72vw, 85vh);
+  --mc-font: 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
+  --mc-green: #3c8527;
+  --mc-green-hi: #6bc349;
+  --mc-green-lo: #235714;
+  --mc-stone: #6f6f6f;
+  --mc-stone-hi: #b5b5b5;
+  --mc-stone-lo: #454545;
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 24px;
-  background: #111;
+  gap: clamp(12px, 2vh, 20px);
+  padding: clamp(16px, 3vh, 28px) 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  /* Subtle tiled deepslate/dirt pixel grid */
+  background-color: #1a1817;
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.025) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.025) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(0, 0, 0, 0.16) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(0, 0, 0, 0.16) 75%);
+  background-size: 32px 32px;
+  background-position: 0 0, 0 16px, 16px -16px, -16px 0;
+}
+
+.worlds-backdrop {
+  position: absolute;
+  inset: -32px;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.worlds-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(20, 18, 16, 0.55) 0%, rgba(12, 11, 10, 0.92) 80%);
+}
+
+.worlds-backdrop img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(40px) saturate(1.1) brightness(0.48);
+  transform: scale(1.1);
+  opacity: 0.5;
+  transition: opacity 0.45s ease;
+}
+
+.worlds-backdrop img:not([src]) {
+  opacity: 0;
+}
+
+.worlds-header {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0 20px;
+  text-align: center;
+}
+
+.worlds-eyebrow {
+  margin-top: 25px;
+  padding: 5px 10px;
+  border: 2px solid #000;
+  border-radius: 0;
+  background: var(--mc-green);
+  box-shadow:
+    inset 2px 2px 0 var(--mc-green-hi),
+    inset -2px -2px 0 var(--mc-green-lo),
+    2px 2px 0 rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-family: var(--mc-font);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-shadow: 1px 1px 0 #1b3d0f;
 }
 
 .worlds h1 {
   margin: 0;
-  color: #fff;
-  font-size: clamp(1.75rem, 5vw, 2.75rem);
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  color: #ffff55;
+  font-family: var(--mc-font);
+  font-size: clamp(1.8rem, 4.6vw, 2.75rem);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.1;
+  text-shadow:
+    3px 3px 0 #3f3f15,
+    5px 5px 0 rgba(0, 0, 0, 0.65);
+}
+
+.worlds-subtitle {
+  margin: 0;
+  color: #bdbdbd;
+  font-family: var(--mc-font);
+  font-size: clamp(0.75rem, 1.6vw, 0.88rem);
+  text-shadow: 2px 2px 0 #000;
 }
 
 .worlds-carousel {
   position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
   width: 100%;
+  container-type: size;
 }
 
 .worlds-track {
+  --card-w: min(560px, 82vw, 95cqh);
+  --card-h: calc(var(--card-w) * 10 / 16);
   position: relative; /* card offsets are measured from here */
   display: flex;
-  gap: 16px;
-  overflow-x: auto;
-  padding: 12px calc(50% - var(--card-width) / 2);
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: calc(50cqh - var(--card-h) / 2) 24px;
   box-sizing: border-box;
-  scroll-snap-type: x mandatory;
+  scroll-snap-type: y mandatory;
   scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
 }
 
 .worlds-track::-webkit-scrollbar {
@@ -274,32 +377,57 @@ body {
 .world-card {
   position: relative;
   flex: none;
-  width: var(--card-width);
-  aspect-ratio: 16 / 10;
+  width: var(--card-w);
+  height: var(--card-h);
   overflow: hidden;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #2d4a66, #1a2430);
+  border: 3px solid #000;
+  border-radius: 0;
+  /* Grass + dirt block fallback if thumbnail is missing */
+  background:
+    linear-gradient(
+      to bottom,
+      #5b8731 0%,
+      #5b8731 24%,
+      #3f5e21 24%,
+      #3f5e21 28%,
+      #6b4c35 28%,
+      #4a3322 100%
+    );
   color: inherit;
   text-decoration: none;
   scroll-snap-align: center;
   opacity: 0.55;
-  transform: scale(0.92);
+  filter: brightness(0.72);
+  transform: scale(0.91);
+  box-shadow:
+    inset 3px 3px 0 rgba(255, 255, 255, 0.22),
+    inset -3px -3px 0 rgba(0, 0, 0, 0.55),
+    0 10px 0 rgba(0, 0, 0, 0.45);
   transition:
-    opacity 0.2s,
-    transform 0.2s;
+    opacity 0.25s ease,
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.25s ease,
+    outline-color 0.2s ease,
+    box-shadow 0.25s ease;
 }
 
 .world-card.active,
 .world-card:hover {
   opacity: 1;
-  transform: none;
+  filter: none;
+  transform: scale(1);
+  outline: 3px solid #55ff55;
+  outline-offset: -3px;
+  box-shadow:
+    0 14px 0 rgba(0, 0, 0, 0.6),
+    0 0 28px rgba(85, 255, 85, 0.22);
 }
 
 .world-card:focus-visible,
 .worlds-link:focus-visible,
 .worlds-dots button:focus-visible,
 .worlds-carousel button:focus-visible {
-  outline: 2px solid #7ab8ff;
+  outline: 3px solid #ffff55;
   outline-offset: 2px;
 }
 
@@ -308,53 +436,138 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: transform 0.35s ease;
 }
 
-.world-card span {
+.world-card:hover img {
+  transform: scale(1.03);
+}
+
+.world-card-meta {
   position: absolute;
   inset: auto 0 0;
-  padding: 32px 16px 14px;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
-  font-size: 1.15rem;
-  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-top: 2px solid rgba(255, 255, 255, 0.14);
+  background: rgba(16, 16, 18, 0.84);
+}
+
+.world-card-title {
+  font-family: var(--mc-font);
+  font-size: clamp(1rem, 2.1vw, 1.25rem);
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 2px 2px 0 #000;
+}
+
+.world-card-cta {
+  flex: none;
+  padding: 6px 14px;
+  border: 2px solid #000;
+  border-radius: 0;
+  background: var(--mc-green);
+  box-shadow:
+    inset 2px 2px 0 var(--mc-green-hi),
+    inset -2px -2px 0 var(--mc-green-lo);
+  color: #fff;
+  font-family: var(--mc-font);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-shadow: 2px 2px 0 #1b3d0f;
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease,
+    background 0.15s ease;
+}
+
+.world-card.active .world-card-cta,
+.world-card:hover .world-card-cta {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.world-card:hover .world-card-cta {
+  background: #489d31;
 }
 
 .worlds-carousel button {
   position: absolute;
-  top: 50%;
-  z-index: 1;
+  left: 50%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
   width: 44px;
   height: 44px;
-  padding: 0 0 4px;
-  border: 1px solid #444;
-  border-radius: 50%;
-  background: rgba(17, 17, 17, 0.85);
-  color: inherit;
-  font: inherit;
-  font-size: 1.5rem;
+  padding: 0;
+  border: 2px solid #000;
+  border-radius: 0;
+  background: var(--mc-stone);
+  box-shadow:
+    inset 3px 3px 0 var(--mc-stone-hi),
+    inset -3px -3px 0 var(--mc-stone-lo),
+    0 4px 0 rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-family: var(--mc-font);
+  font-size: 1.05rem;
+  font-weight: 700;
   line-height: 1;
+  text-shadow: 2px 2px 0 #262626;
   cursor: pointer;
-  transform: translateY(-50%);
+  transform: translateX(-50%);
+  transition:
+    background 0.12s ease,
+    transform 0.08s ease;
+}
+
+.worlds-carousel button:hover {
+  background: #7c8d77;
+  box-shadow:
+    inset 3px 3px 0 #b8d8ae,
+    inset -3px -3px 0 #3f5739,
+    0 4px 0 rgba(0, 0, 0, 0.55);
+}
+
+.worlds-carousel button:active {
+  transform: translate(-50%, 2px);
+  box-shadow:
+    inset 3px 3px 0 var(--mc-stone-lo),
+    inset -3px -3px 0 var(--mc-stone-hi);
 }
 
 .worlds-carousel button:first-child {
-  left: 12px;
+  top: 10px;
 }
 
 .worlds-carousel button:last-child {
-  right: 12px;
+  bottom: 10px;
 }
 
 .worlds-carousel button:disabled {
   visibility: hidden;
 }
 
+.worlds-footer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
 .worlds-dots {
   display: flex;
+  align-items: center;
   justify-content: center;
 }
 
-/* The button is a comfortable target; the dot drawn inside it is smaller. */
+/* The button is a comfortable target; the square slot drawn inside it is smaller. */
 .worlds-dots button {
   display: grid;
   place-items: center;
@@ -362,7 +575,7 @@ body {
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: 0;
   background: none;
   cursor: pointer;
 }
@@ -371,9 +584,13 @@ body {
   content: '';
   width: 10px;
   height: 10px;
-  border-radius: 50%;
+  border: 2px solid #000;
+  border-radius: 0;
   background: #555;
-  transition: background 0.2s;
+  box-shadow: inset 1px 1px 0 #888;
+  transition:
+    width 0.2s ease,
+    background 0.2s ease;
 }
 
 .worlds-dots button:hover::after {
@@ -381,7 +598,34 @@ body {
 }
 
 .worlds-dots button[aria-current]::after {
-  background: #7ab8ff;
+  width: 22px;
+  background: #55ff55;
+  box-shadow: inset 2px 2px 0 #b8ffb8, inset -2px -2px 0 #238c23;
+}
+
+.worlds-counter {
+  color: #d4d4d4;
+  font-family: var(--mc-font);
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  text-shadow: 2px 2px 0 #000;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .worlds-backdrop img,
+  .world-card,
+  .world-card img,
+  .world-card-cta,
+  .worlds-carousel button,
+  .worlds-dots button::after {
+    transition: none;
+  }
+
+  .world-card:hover img {
+    transform: none;
+  }
 }
 
 .worlds-link {
@@ -392,12 +636,29 @@ body {
   align-items: center;
   min-height: 40px;
   box-sizing: border-box;
-  padding: 8px 12px;
-  border: 1px solid #444;
-  border-radius: 8px;
-  background: rgba(17, 17, 17, 0.85);
-  color: inherit;
+  padding: 8px 14px;
+  border: 2px solid #000;
+  border-radius: 0;
+  background: darkslategray;
+  box-shadow:
+    inset 2px 2px 0 var(--mc-stone-hi),
+    inset -2px -2px 0 var(--mc-stone-lo),
+    0 3px 0 rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-family: var(--mc-font);
+  font-size: 0.85rem;
+  font-weight: 700;
   text-decoration: none;
+  text-shadow: 2px 2px 0 #262626;
+  transition: background 0.12s ease;
+}
+
+.worlds-link:hover {
+  background: #7c8d77;
+  box-shadow:
+    inset 2px 2px 0 #b8d8ae,
+    inset -2px -2px 0 #3f5739,
+    0 3px 0 rgba(0, 0, 0, 0.5);
 }
 
 .controls-hint {

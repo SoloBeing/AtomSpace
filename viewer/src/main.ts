@@ -25,6 +25,7 @@ import { mountPoiCard } from './ui/poiCard';
 import { mountPortalPrompt, portalInReach, portalUrl } from './ui/portal';
 import { formatDistance, mountRouteStatus } from './ui/routeStatus';
 import { mountSearchBar } from './ui/searchBar';
+import { createSplash, mountSplashButton } from './ui/splash';
 import { mountWorldCarousel, mountWorldsLink } from './ui/worldCarousel';
 
 async function start(app: HTMLElement, sceneName: string, params: URLSearchParams) {
@@ -57,6 +58,16 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   const touch = isTouchDevice();
   mountControlsHint(app, viewer.domElement, touch);
   if (!touch) mountReticle(app, viewer.domElement);
+  if (params.has('intro')) {
+    // Only on arrival from the carousel: drop the flag so a refresh or a shared link skips it.
+    params.delete('intro');
+    history.replaceState(null, '', `?${params}`);
+    const splash = createSplash(app, touch);
+    splash.addEventListener('close', () => {
+      if (splash.returnValue === 'ok' && !touch) void viewer.domElement.requestPointerLock();
+    });
+    splash.showModal();
+  }
   if (touch) mountTouchControls(app, viewer.domElement, controls);
   // The FPS counter, route banner and POI card are mounted before the search bar, so its results draw over them.
   viewer.onFrame(mountFpsCounter(app));
@@ -206,6 +217,20 @@ async function chooseWorld(app: HTMLElement) {
   await preloadThumbnails(worlds, loading.setProgress);
   loading.remove();
   mountWorldCarousel(app, worlds);
+  const splash = createSplash(app, isTouchDevice());
+  mountSplashButton(app, splash);
+  if (!seenSplash()) splash.showModal(); // first visit only; the button brings it back
+}
+
+/** Whether this browser has opened the chooser before. Storage can be blocked; then it's "no". */
+function seenSplash(): boolean {
+  try {
+    if (localStorage.getItem('atomspace.splashSeen')) return true;
+    localStorage.setItem('atomspace.splashSeen', '1');
+  } catch {
+    // private mode or blocked storage: show it each time
+  }
+  return false;
 }
 
 const app = document.getElementById('app')!;

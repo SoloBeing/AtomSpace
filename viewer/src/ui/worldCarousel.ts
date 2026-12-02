@@ -19,7 +19,7 @@ function createCard(world: World): HTMLAnchorElement {
   // A plain link, so opening a world is a fresh page: it can be shared, and Back returns here.
   const card = document.createElement('a');
   card.className = 'world-card';
-  card.href = `?scene=${encodeURIComponent(world.scene)}`;
+  card.href = `?scene=${encodeURIComponent(world.scene)}&intro=1`; // intro: show the how-to splash on arrival
   const image = document.createElement('img');
   image.src = thumbnailUrl(world);
   image.alt = '';

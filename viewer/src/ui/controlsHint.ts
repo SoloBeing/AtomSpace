@@ -1,9 +1,9 @@
-const TOUCH_CONTROLS: [keys: string[], action: string][] = [
+export const TOUCH_CONTROLS: [keys: string[], action: string][] = [
   [['Left thumb'], 'Walk'],
   [['Right thumb'], 'Look'],
 ];
 
-const MOUSE_CONTROLS: [keys: string[], action: string][] = [
+export const MOUSE_CONTROLS: [keys: string[], action: string][] = [
   [['W', 'A', 'S', 'D'], 'Walk'],
   [['Shift'], 'Sprint'],
   [['Space'], 'Jump'],

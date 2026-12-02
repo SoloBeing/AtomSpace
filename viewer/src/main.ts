@@ -17,6 +17,7 @@ import { createPoiSearch } from './poi/search';
 import { loadScene, loadWorlds, type Poi, preloadThumbnails, type Vec3 } from './scene/loader';
 import { createSplatViewer } from './scene/splatRenderer';
 import { mountControlsHint } from './ui/controlsHint';
+import { mountReticle } from './ui/reticle';
 import { mountFpsCounter } from './ui/fpsCounter';
 import { mountLoadingScreen } from './ui/loadingScreen';
 import { mountMinimap } from './ui/minimap';
@@ -55,6 +56,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   });
   const touch = isTouchDevice();
   mountControlsHint(app, viewer.domElement, touch);
+  if (!touch) mountReticle(app, viewer.domElement);
   if (touch) mountTouchControls(app, viewer.domElement, controls);
   // The FPS counter, route banner and POI card are mounted before the search bar, so its results draw over them.
   viewer.onFrame(mountFpsCounter(app));

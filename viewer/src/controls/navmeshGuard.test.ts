@@ -60,3 +60,20 @@ describe('NavmeshGuard', () => {
     expect(spawn.y).toBe(EYE_HEIGHT_M);
   });
 });
+
+describe('NavmeshGuard on a stepped floor', () => {
+  // The same 4 x 2 m mesh, flat as far as its triangles go, over a grid with a 0.15 m step at x = 2.
+  const guard = new NavmeshGuard(mesh, { at: (x) => (x < 2 ? 0 : 0.15) });
+
+  it('takes heights from the grid, steps and all', () => {
+    expect(guard.floorHeightAt(1.9, 1)).toBe(0);
+    expect(guard.floorHeightAt(2.1, 1)).toBe(0.15);
+    expect(guard.floorHeightAt(-0.1, 1)).toBeNull(); // still the navmesh that decides where you can walk
+  });
+
+  it('puts the camera at eye height above the step it stands on', () => {
+    const moved = guard.tryMove(new THREE.Vector3(1.95, EYE_HEIGHT_M, 1), new THREE.Vector3(0.1, 0, 0));
+    expect(moved.y).toBeCloseTo(0.15 + EYE_HEIGHT_M);
+    expect(guard.nearestPosition(3, 5).y).toBeCloseTo(0.15 + EYE_HEIGHT_M);
+  });
+});

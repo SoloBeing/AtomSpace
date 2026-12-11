@@ -5,7 +5,7 @@ import { mountPoiEditor } from './admin/poiEditor';
 import { mountRouteTool } from './admin/routeTool';
 import { mountScaleTool } from './admin/scaleTool';
 import { FirstPersonControls } from './controls/firstPerson';
-import { NavmeshGuard, toFloor } from './controls/navmeshGuard';
+import { EYE_HEIGHT_M, NavmeshGuard, toFloor } from './controls/navmeshGuard';
 import { WalkSounds } from './controls/sounds';
 import { isTouchDevice, mountTouchControls } from './controls/touch';
 import { Directions } from './nav/directions';
@@ -32,7 +32,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   const admin = params.has('admin');
   const loading = mountLoadingScreen(app, sceneName, params.has('via'));
   const bundle = await loadScene(sceneName);
-  const guard = bundle.navmesh ? new NavmeshGuard(bundle.navmesh) : null;
+  const guard = bundle.navmesh ? new NavmeshGuard(bundle.navmesh, bundle.floor) : null;
   // Came through a doorway: land at the POI it names (usually the doorway back) instead of the default spawn.
   const arrival = bundle.pois.find((poi) => poi.id === params.get('arrive') && poi.view);
   let startPosition: THREE.Vector3;
@@ -75,7 +75,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   let livePois = bundle.pois; // the admin POI editor can add doorways while you walk
   const portalPrompt = mountPortalPrompt(app, touch, (poi) => location.assign(portalUrl(poi, params)));
   let search = createPoiSearch(bundle.pois);
-  const pathfinder = bundle.navmesh ? new Pathfinder(bundle.navmesh) : null;
+  const pathfinder = bundle.navmesh ? new Pathfinder(bundle.navmesh, bundle.floor) : null;
   const plan = bundle.manifest.topview;
   const minimap = bundle.navmesh
     ? mountMinimap(
@@ -165,7 +165,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   );
 
   if (admin) {
-    mountNavmeshOverlay(viewer, bundle.navmesh);
+    mountNavmeshOverlay(viewer, bundle.navmesh, bundle.floor);
     mountRouteTool(viewer, guard && pathfinder ? { guard, pathfinder } : null);
     mountScaleTool(viewer, bundle);
     mountPoiEditor(viewer, bundle, (pois) => {
@@ -187,6 +187,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     }
     const position = viewer.camera.position;
     position.sub(bob); // walk from where the body is, not the bobbing head
+    const eyeY = position.y;
     const delta = controls.desiredMove(dt);
     if (delta.lengthSq() > 0) {
       const before = position.clone();
@@ -196,10 +197,19 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     } else {
       bob.set(0, 0, 0);
     }
+    // A step up or down eases the head over ~0.1 s instead of snapping a whole riser in one frame.
+    const floorY = guard?.floorHeightAt(position.x, position.z) ?? null;
+    if (floorY !== null) position.y = easeTowards(eyeY, floorY + EYE_HEIGHT_M, dt);
     bob.y += controls.airborne(dt); // after the move: tryMove resets the camera to eye height
     portalPrompt.offer(portalInReach(livePois, position.x, position.z));
     position.add(bob);
   });
+}
+
+const STEP_EASE_S = 0.04; // time constant: ~90% of a step in 0.1 s
+
+function easeTowards(from: number, to: number, dt: number): number {
+  return to + (from - to) * Math.exp(-dt / STEP_EASE_S);
 }
 
 /** Arriving at a doorway, face away from it into the room; arriving at anything else, face it. Level gaze. */

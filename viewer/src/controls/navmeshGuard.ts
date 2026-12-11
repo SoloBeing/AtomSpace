@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { FloorHeights } from '../nav/floorHeights';
 import type { Navmesh, Vec3 } from '../scene/loader';
 
 export const EYE_HEIGHT_M = 1.6;
@@ -15,7 +16,11 @@ export class NavmeshGuard {
   /** Outline edges of the walkable area (used by exactly one polygon), as [x0, z0, x1, z1]. */
   private readonly boundary: [number, number, number, number][];
 
-  constructor(navmesh: Navmesh) {
+  /** `floor` gives exact heights on a stepped floor, where the triangles run across the steps. */
+  constructor(
+    navmesh: Navmesh,
+    private readonly floor: FloorHeights | null = null,
+  ) {
     // Polygons are convex, so a fan covers them exactly.
     this.triangles = navmesh.polygons.flatMap(({ v }) =>
       v.slice(1, -1).map((_, i): Triangle => [navmesh.vertices[v[0]], navmesh.vertices[v[i + 1]], navmesh.vertices[v[i + 2]]]),
@@ -43,7 +48,7 @@ export class NavmeshGuard {
       const v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / det;
       const w = 1 - u - v;
       if (u >= -EDGE_TOLERANCE && v >= -EDGE_TOLERANCE && w >= -EDGE_TOLERANCE) {
-        return u * a[1] + v * b[1] + w * c[1];
+        return this.floor?.at(x, z) ?? u * a[1] + v * b[1] + w * c[1];
       }
     }
     return null;
@@ -103,7 +108,7 @@ export class NavmeshGuard {
         best.copy(closest);
       }
     }
-    return best.setY(best.y + EYE_HEIGHT_M);
+    return best.setY((this.floor?.at(best.x, best.z) ?? best.y) + EYE_HEIGHT_M);
   }
 
   /** A starting camera position: the middle of the largest polygon, well away from any edge. */
@@ -112,6 +117,6 @@ export class NavmeshGuard {
       Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]));
     const largest = this.triangles.reduce((best, t) => (area(t) > area(best) ? t : best));
     const center = (i: number) => (largest[0][i] + largest[1][i] + largest[2][i]) / 3;
-    return new THREE.Vector3(center(0), center(1) + EYE_HEIGHT_M, center(2));
+    return new THREE.Vector3(center(0), (this.floor?.at(center(0), center(2)) ?? center(1)) + EYE_HEIGHT_M, center(2));
   }
 }

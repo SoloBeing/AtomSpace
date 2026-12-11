@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { NavmeshGuard } from '../controls/navmeshGuard';
+import type { FloorHeights } from '../nav/floorHeights';
 import type { Navmesh } from '../scene/loader';
 import type { SplatViewer } from '../scene/splatRenderer';
 import { adminNote, adminPanel } from './panel';
@@ -18,8 +20,13 @@ export interface NavmeshLines {
   areaM2: number;
 }
 
-/** Splits the navmesh into fill triangles, shared edges and outline edges, each edge once. */
-export function navmeshLines(navmesh: Navmesh): NavmeshLines {
+/**
+ * Splits the navmesh into fill triangles, shared edges and outline edges, each edge once.
+ * On a stepped floor (`floor` given) the triangles run across the steps, so the fill is drawn from the
+ * height grid instead, one tile per cell at its own height, the outline follows it, and the shared
+ * edges are left out: they would only show the slopes no one walks.
+ */
+export function navmeshLines(navmesh: Navmesh, floor: FloorHeights | null = null): NavmeshLines {
   const fill: number[] = [];
   const inner: number[] = [];
   const outline: number[] = [];
@@ -42,7 +49,39 @@ export function navmeshLines(navmesh: Navmesh): NavmeshLines {
       else if (neighbour > index) inner.push(...segment); // the lower-numbered side skips it
     });
   });
+  if (floor && navmesh.floor) return { ...draped(navmesh, floor, navmesh.floor.cell_m), areaM2 };
   return { fill: new Float32Array(fill), inner: new Float32Array(inner), outline: new Float32Array(outline), areaM2 };
+}
+
+function draped(navmesh: Navmesh, floor: FloorHeights, cell: number): Omit<NavmeshLines, 'areaM2'> {
+  const guard = new NavmeshGuard(navmesh, floor);
+  const xs = navmesh.vertices.map((v) => v[0]);
+  const zs = navmesh.vertices.map((v) => v[2]);
+  const fill: number[] = [];
+  // shortcut: one inside-test per cell against every triangle; fine for a hall, slow past ~100k cells x 1k triangles.
+  for (let x = Math.min(...xs); x < Math.max(...xs); x += cell) {
+    for (let z = Math.min(...zs); z < Math.max(...zs); z += cell) {
+      const y = guard.floorHeightAt(x + cell / 2, z + cell / 2);
+      if (y === null) continue;
+      const h = y + LIFT_M;
+      fill.push(x, h, z, x, h, z + cell, x + cell, h, z + cell, x, h, z, x + cell, h, z + cell, x + cell, h, z);
+    }
+  }
+  const outline: number[] = [];
+  const at = (x: number, z: number, fallback: number) => (floor.at(x, z) ?? fallback) + LIFT_M;
+  navmesh.polygons.forEach(({ v, n }) => {
+    v.forEach((start, i) => {
+      if ((n?.[i] ?? -1) !== -1) return;
+      const [a, b] = [navmesh.vertices[start], navmesh.vertices[v[(i + 1) % v.length]]];
+      const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / cell));
+      for (let k = 0; k < steps; k++) {
+        const [s, t] = [k / steps, (k + 1) / steps];
+        const [x0, z0, x1, z1] = [a[0] + s * (b[0] - a[0]), a[2] + s * (b[2] - a[2]), a[0] + t * (b[0] - a[0]), a[2] + t * (b[2] - a[2])];
+        outline.push(x0, at(x0, z0, a[1]), z0, x1, at(x1, z1, b[1]), z1);
+      }
+    });
+  });
+  return { fill: new Float32Array(fill), inner: new Float32Array(), outline: new Float32Array(outline) };
 }
 
 function overlayGroup(lines: NavmeshLines): THREE.Group {
@@ -72,11 +111,11 @@ function overlayGroup(lines: NavmeshLines): THREE.Group {
 }
 
 /** Admin: a toggle that draws the navmesh over the splat, to check it against walls and furniture. */
-export function mountNavmeshOverlay(viewer: SplatViewer, navmesh: Navmesh | null): void {
+export function mountNavmeshOverlay(viewer: SplatViewer, navmesh: Navmesh | null, floor: FloorHeights | null = null): void {
   const panel = adminPanel('Navmesh');
   if (!navmesh) return adminNote(panel, 'This scene has no navmesh yet. Set the scale, then run atomspace navmesh.');
 
-  const lines = navmeshLines(navmesh);
+  const lines = navmeshLines(navmesh, floor);
   const group = overlayGroup(lines);
   viewer.scene.add(group);
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Navmesh, Vec3 } from '../scene/loader';
-import { Pathfinder, routeLength } from './pathfinder';
+import { foldOverSteps, Pathfinder, routeLength } from './pathfinder';
 
 /** A navmesh of 1 m floor cells, two triangles each, neighbours filled in like the pipeline does. */
 function gridNavmesh(cells: [number, number][], clockwise = false): Navmesh {
@@ -97,5 +97,38 @@ describe('Pathfinder around an obstacle', () => {
   it('reports a route between disconnected areas as missing', () => {
     const islands = new Pathfinder(gridNavmesh([[0, 0], [3, 0]]));
     expect(islands.findPath([0.5, 0, 0.5], [3.5, 0, 0.5])).toBeNull();
+  });
+});
+
+// Two steps of 0.15 m along x: at x = 0.4 and x = 0.7.
+const steps = (x: number) => (x < 0.4 ? 0 : x < 0.7 ? 0.15 : 0.3);
+
+describe('foldOverSteps', () => {
+  it('runs flat along each tread and straight up each riser', () => {
+    const folded = foldOverSteps([[0, 0, 0], [1, 0, 0]], (x) => steps(x));
+    const expected: Vec3[] = [[0, 0, 0], [0.375, 0, 0], [0.375, 0.15, 0], [0.675, 0.15, 0], [0.675, 0.3, 0], [1, 0.3, 0]];
+    expect(folded).toHaveLength(expected.length);
+    folded.forEach((p, i) => p.forEach((v, j) => expect(v).toBeCloseTo(expected[i][j])));
+  });
+
+  it('leaves a flat route alone', () => {
+    expect(foldOverSteps([[0, 0, 0], [1, 0, 1], [2, 0, 1]], () => 0)).toEqual([[0, 0, 0], [1, 0, 1], [2, 0, 1]]);
+  });
+
+  it('follows a gentle slope without folding', () => {
+    expect(foldOverSteps([[0, 0, 0], [1, 0, 0]], (x) => 0.02 * x)).toEqual([[0, 0, 0], [1, 0.02, 0]]);
+  });
+});
+
+describe('Pathfinder on a stepped floor', () => {
+  it('folds the route over the step the height grid knows about', () => {
+    const corridor = gridNavmesh([[0, 0], [1, 0], [2, 0]]); // its triangles say flat: the grid has a 0.15 m step at x = 1.5
+    const finder = new Pathfinder(corridor, { at: (x) => (x < 1.5 ? 0 : 0.15) });
+    const path = finder.findPath([0.5, 0, 0.5], [2.5, 0, 0.5])!;
+    const riser = path.findIndex((p, i) => i > 0 && p[1] !== path[i - 1][1]);
+    expect(path[riser - 1][1]).toBe(0);
+    expect(path[riser][1]).toBe(0.15);
+    expect(path[riser][0]).toBeCloseTo(path[riser - 1][0]); // straight up, at one spot
+    expect(path[path.length - 1][1]).toBe(0.15);
   });
 });

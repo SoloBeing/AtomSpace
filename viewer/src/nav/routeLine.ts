@@ -37,6 +37,16 @@ function chevronTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+/** Sideways direction of the first non-vertical segment from index i on (a route that starts on a riser). */
+function firstSide(points: THREE.Vector3[], i: number): THREE.Vector3 {
+  for (; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    const across = new THREE.Vector3(-(b.z - a.z), 0, b.x - a.x);
+    if (across.lengthSq() > 1e-12) return across.normalize();
+  }
+  return new THREE.Vector3(1, 0, 0);
+}
+
 /**
  * Glowing chevrons on the floor along a route, flowing toward the destination, and a pulsing ring there.
  * The arrows are measured back from the destination, so they stay put as the route is redrawn while you walk.
@@ -78,12 +88,17 @@ export function createRouteLine(scene: THREE.Scene): RouteLine {
     for (let i = 1; i < lifted.length; i++) remaining += lifted[i].distanceTo(lifted[i - 1]);
     const positions: number[] = [];
     const uvs: number[] = [];
+    // A riser on a stepped floor is a vertical segment with no sideways direction of its own: it keeps the
+    // tread's, so the strip stands up the riser and the arrows climb it.
+    let side = new THREE.Vector3();
     for (let i = 1; i < lifted.length; i++) {
       const a = lifted[i - 1];
       const b = lifted[i];
       const length = a.distanceTo(b);
-      const side = new THREE.Vector3(-(b.z - a.z), 0, b.x - a.x).normalize().multiplyScalar(WIDTH_M / 2);
-      if (!Number.isFinite(side.x)) continue; // zero-length step
+      if (length < 1e-6) continue; // zero-length step
+      const across = new THREE.Vector3(-(b.z - a.z), 0, b.x - a.x);
+      if (across.lengthSq() > 1e-12) side = across.normalize().multiplyScalar(WIDTH_M / 2);
+      else if (side.lengthSq() === 0) side = firstSide(lifted, i).multiplyScalar(WIDTH_M / 2);
       const [va, vb] = [remaining / CHEVRON_M, (remaining - length) / CHEVRON_M];
       remaining -= length;
       const [a1, a2, b1, b2] = [a.clone().add(side), a.clone().sub(side), b.clone().add(side), b.clone().sub(side)];

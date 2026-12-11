@@ -1,3 +1,5 @@
+import { type FloorHeights, loadFloorHeights } from '../nav/floorHeights';
+
 export type Vec3 = [number, number, number];
 
 export interface Manifest {
@@ -23,6 +25,8 @@ export interface Navmesh {
   agent: { radius_m: number; height_m: number; max_climb_m: number };
   vertices: Vec3[];
   polygons: { v: number[]; n?: number[] }[];
+  /** Height grid of a stepped or tiered floor (bundle PNG); absent on flat floors, which are at y = 0. */
+  floor?: { file: string; origin_xz: [number, number]; cell_m: number };
 }
 
 export interface Poi {
@@ -41,6 +45,8 @@ export interface SceneBundle {
   baseUrl: string;
   manifest: Manifest;
   navmesh: Navmesh | null;
+  /** Exact floor heights on a stepped floor; null on a flat one, where the navmesh heights are exact. */
+  floor: FloorHeights | null;
   pois: Poi[];
   splatUrl: string;
 }
@@ -103,5 +109,6 @@ export async function loadScene(name: string): Promise<SceneBundle> {
     manifest.files.navmesh ? fetchJson<Navmesh>(`${baseUrl}/${manifest.files.navmesh}`) : Promise.resolve(null),
     fetchJson<{ format_version: 1; pois: Poi[] }>(`${baseUrl}/${manifest.files.pois}`),
   ]);
-  return { baseUrl, manifest, navmesh, pois: poisFile.pois, splatUrl: `${baseUrl}/${manifest.files.splat}` };
+  const floor = navmesh?.floor ? await loadFloorHeights(`${baseUrl}/${navmesh.floor.file}`, navmesh.floor) : null;
+  return { baseUrl, manifest, navmesh, floor, pois: poisFile.pois, splatUrl: `${baseUrl}/${manifest.files.splat}` };
 }

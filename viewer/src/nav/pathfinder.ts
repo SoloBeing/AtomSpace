@@ -1,8 +1,11 @@
 import type { Navmesh, Vec3 } from '../scene/loader';
+import type { FloorHeights } from './floorHeights';
 
 type Point = [number, number]; // (x, z) on the floor
 
 const EPSILON = 1e-9;
+const FOLD_SAMPLE_M = 0.05; // the height grid's cell size: finer finds nothing new
+const MIN_FOLD_M = 0.03; // smaller height changes follow the floor's slope instead of folding
 
 /** Twice the signed area of a, b, c on the floor; the sign says which side of a→b c lies on. */
 function triarea2(a: Point, b: Point, c: Point): number {
@@ -62,7 +65,11 @@ class Queue {
 export class Pathfinder {
   private readonly polygons: Polygon[];
 
-  constructor(navmesh: Navmesh) {
+  /** `floor` gives exact heights on a stepped floor: routes then fold over each step. */
+  constructor(
+    navmesh: Navmesh,
+    private readonly floor: FloorHeights | null = null,
+  ) {
     this.polygons = navmesh.polygons.map(({ v, n }) => ({
       corners: v.map((i): Point => [navmesh.vertices[i][0], navmesh.vertices[i][2]]),
       heights: v.map((i) => navmesh.vertices[i][1]),
@@ -113,12 +120,14 @@ export class Pathfinder {
     const points = stringPull(portals);
 
     // Heights: each corner lies on a portal or an endpoint; look up whichever polygon holds it.
-    return points.map((p, i): Vec3 => {
+    const route = points.map((p, i): Vec3 => {
       if (i === 0) return [p[0], this.heightAt(startPoly, p), p[1]];
       if (i === points.length - 1) return [p[0], this.heightAt(goalPoly, p), p[1]];
       const holder = corridor.find((index) => this.polygons[index].corners.some((c) => same(c, p))) ?? goalPoly;
       return [p[0], this.heightAt(holder, p), p[1]];
     });
+    const floor = this.floor;
+    return floor ? foldOverSteps(route, (x, z) => floor.at(x, z)) : route;
   }
 
   /** A* over polygons; a polygon's position is where the route entered it (the portal midpoint). */
@@ -225,6 +234,32 @@ function stringPull(portals: [Point, Point][]): Point[] {
 
   add(portals[portals.length - 1][0]);
   return points;
+}
+
+/**
+ * The route laid on a stepped floor: flat along each tread, straight up or down each riser (a pair of
+ * points at the same spot), so the arrows fold over the steps instead of cutting through them.
+ */
+export function foldOverSteps(points: Vec3[], heightAt: (x: number, z: number) => number | null): Vec3[] {
+  const folded: Vec3[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const [x0, y0, z0] = points[i];
+    let previous = heightAt(x0, z0) ?? y0;
+    folded.push([x0, previous, z0]);
+    if (i === points.length - 1) break;
+    const [x1, , z1] = points[i + 1];
+    const length = Math.hypot(x1 - x0, z1 - z0);
+    for (let k = 1; k * FOLD_SAMPLE_M < length; k++) {
+      const t = (k * FOLD_SAMPLE_M) / length;
+      const y = heightAt(x0 + t * (x1 - x0), z0 + t * (z1 - z0)) ?? previous;
+      if (Math.abs(y - previous) < MIN_FOLD_M) continue;
+      const middle = ((k - 0.5) * FOLD_SAMPLE_M) / length; // the riser lies between the two samples
+      const [xm, zm] = [x0 + middle * (x1 - x0), z0 + middle * (z1 - z0)];
+      folded.push([xm, previous, zm], [xm, y, zm]);
+      previous = y;
+    }
+  }
+  return folded;
 }
 
 /** Length of a route in meters. */

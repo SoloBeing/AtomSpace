@@ -40,7 +40,7 @@ describe('navmeshLines', () => {
 
 describe('navmeshLines on a stepped floor', () => {
   // The same rectangle over a grid with a 0.15 m step at x = 1.
-  const stepped = { ...navmesh, floor: { file: 'floor.png', origin_xz: [0, 0] as [number, number], cell_m: 0.25 } };
+  const stepped = { ...navmesh, floor: { file: 'floor.bin', origin_xz: [0, 0] as [number, number], cell_m: 0.25, width: 8, height: 4 } };
   const lines = navmeshLines(stepped, { at: (x) => (x < 1 ? 0 : 0.15) });
 
   it('tiles the walkable area at each step height instead of drawing the triangles', () => {

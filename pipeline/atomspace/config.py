@@ -128,7 +128,7 @@ class ScenePaths:
 
     @property
     def floor(self) -> Path:
-        return self.bundle / "floor.png"
+        return self.bundle / "floor.bin"
 
     def ensure(self) -> None:
         for d in (self.raw, self.frames, self.recon, self.logs, self.bundle):

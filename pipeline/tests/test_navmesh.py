@@ -1,6 +1,5 @@
 import json
 
-import cv2
 import numpy as np
 
 from atomspace import bundle, navmesh
@@ -376,8 +375,8 @@ def test_run_detects_steps_and_writes_floor_heights(tmp_path):
 
     mesh = json.loads(paths.navmesh.read_text())
     floor = mesh["floor"]
-    image = cv2.imread(str(paths.bundle / floor["file"]), cv2.IMREAD_UNCHANGED).astype(int)
-    heights = (image[..., 2] + 256 * image[..., 1] - 32768) / 100
+    raw = np.fromfile(paths.bundle / floor["file"], "<i2")
+    heights = raw.reshape(floor["height"], floor["width"]) / 100
 
     world = _world_from_recon(paths)
     def height(x, z):

@@ -25,8 +25,8 @@ export interface Navmesh {
   agent: { radius_m: number; height_m: number; max_climb_m: number };
   vertices: Vec3[];
   polygons: { v: number[]; n?: number[] }[];
-  /** Height grid of a stepped or tiered floor (bundle PNG); absent on flat floors, which are at y = 0. */
-  floor?: { file: string; origin_xz: [number, number]; cell_m: number };
+  /** Height grid of a stepped or tiered floor (bundle floor.bin, int16 cm); absent on flat floors, which are at y = 0. */
+  floor?: { file: string; origin_xz: [number, number]; cell_m: number; width: number; height: number };
 }
 
 export interface Poi {

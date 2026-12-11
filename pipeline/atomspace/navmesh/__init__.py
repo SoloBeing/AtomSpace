@@ -1,6 +1,5 @@
 import json
 
-import cv2
 import numpy as np
 
 from ..config import NavmeshConfig, ScenePaths
@@ -77,12 +76,14 @@ def _floor_under(grid: OccupancyGrid, xz: np.ndarray) -> np.ndarray:
 
 
 def _write_floor(paths: ScenePaths, grid: OccupancyGrid) -> dict:
-    """Floor heights as a PNG the viewer can read: centimetres + 32768 as 16 bits, low byte red,
-    high byte green; row r, column c is the cell at origin + (c, r) * cell size in (x, z)."""
-    code = np.clip(np.round(grid.floor_height * 100) + 32768, 0, 65535).astype(np.uint16)
-    image = np.stack([np.zeros_like(code, np.uint8), (code >> 8).astype(np.uint8), (code & 255).astype(np.uint8)], axis=-1)
-    cv2.imwrite(str(paths.floor), image)  # BGR order
-    return {"file": paths.floor.name, "origin_xz": list(grid.origin_xz), "cell_m": grid.cell_size_m}
+    """Floor heights as raw little-endian int16 centimetres, row by row (rows along z, columns along x).
+    Not a PNG: browsers may nudge canvas pixels against fingerprinting (Brave does), and one step of the
+    high byte was 2.56 m of floor."""
+    centimetres = np.clip(np.round(grid.floor_height * 100), -32768, 32767).astype("<i2")
+    paths.floor.write_bytes(centimetres.tobytes())
+    height, width = centimetres.shape
+    return {"file": paths.floor.name, "origin_xz": list(grid.origin_xz), "cell_m": grid.cell_size_m,
+            "width": int(width), "height": int(height)}
 
 
 def _move_pois(paths: ScenePaths, world_from_recon: np.ndarray) -> None:

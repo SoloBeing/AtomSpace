@@ -20,14 +20,16 @@
       }
     },
     "floor": {
-      "description": "Floor height per grid cell, for routes and the camera to follow steps exactly. PNG, height in cm + 32768 as 16 bits (red = low byte, green = high byte); pixel (column c, row r) is the cell from origin_xz + (c, r) * cell_m in (x, z).",
+      "description": "Floor height per grid cell, for routes and the camera to follow steps exactly. Raw little-endian int16 centimetres, width x height values row by row; value (column c, row r) is the cell from origin_xz + (c, r) * cell_m in (x, z).",
       "type": "object",
-      "required": ["file", "origin_xz", "cell_m"],
+      "required": ["file", "origin_xz", "cell_m", "width", "height"],
       "additionalProperties": false,
       "properties": {
         "file": { "type": "string" },
         "origin_xz": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
-        "cell_m": { "type": "number", "exclusiveMinimum": 0 }
+        "cell_m": { "type": "number", "exclusiveMinimum": 0 },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
       }
     },
     "vertices": {

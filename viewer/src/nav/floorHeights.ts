@@ -8,33 +8,26 @@ export interface FloorHeights {
 
 type Floor = NonNullable<Navmesh['floor']>;
 
-/**
- * Reads the grid from RGBA pixels: height in cm + 32768 as 16 bits, red the low byte, green the high
- * byte; pixel (column c, row r) is the cell from origin_xz + (c, r) * cell_m.
- */
-export function floorHeightsFromPixels(pixels: { width: number; height: number; data: ArrayLike<number> }, floor: Floor): FloorHeights {
-  const { width, height, data } = pixels;
-  const heights = new Float32Array(width * height);
-  for (let i = 0; i < heights.length; i++) heights[i] = (data[4 * i] + 256 * data[4 * i + 1] - 32768) / 100;
+/** Value (column c, row r) of `centimetres` is the cell from origin_xz + (c, r) * cell_m. */
+export function floorHeightsFromCentimetres(centimetres: Int16Array, floor: Floor): FloorHeights {
+  const { width, height, cell_m } = floor;
+  if (centimetres.length !== width * height) throw new Error(`Floor grid has ${centimetres.length} cells, expected ${width} x ${height}`);
   const [x0, z0] = floor.origin_xz;
   return {
     at(x, z) {
-      const col = Math.floor((x - x0) / floor.cell_m);
-      const row = Math.floor((z - z0) / floor.cell_m);
-      return col < 0 || row < 0 || col >= width || row >= height ? null : heights[row * width + col];
+      const col = Math.floor((x - x0) / cell_m);
+      const row = Math.floor((z - z0) / cell_m);
+      return col < 0 || row < 0 || col >= width || row >= height ? null : centimetres[row * width + col] / 100;
     },
   };
 }
 
+/** Raw little-endian int16, read as bytes: no image decoding, so no browser can alter it. */
 export async function loadFloorHeights(url: string, floor: Floor): Promise<FloorHeights> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} for ${url}`);
-  // The bytes are numbers, not colours: no colour management, no premultiplied alpha.
-  // Typed here: the dev server sends it as application/octet-stream.
-  const png = new Blob([await res.arrayBuffer()], { type: 'image/png' });
-  const bitmap = await createImageBitmap(png, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-  const context = canvas.getContext('2d')!;
-  context.drawImage(bitmap, 0, 0);
-  return floorHeightsFromPixels(context.getImageData(0, 0, bitmap.width, bitmap.height), floor);
+  const bytes = new DataView(await res.arrayBuffer());
+  const centimetres = new Int16Array(bytes.byteLength / 2);
+  for (let i = 0; i < centimetres.length; i++) centimetres[i] = bytes.getInt16(2 * i, true);
+  return floorHeightsFromCentimetres(centimetres, floor);
 }

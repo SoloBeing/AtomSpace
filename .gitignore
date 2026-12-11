@@ -23,7 +23,7 @@ scenes/*/logs/
 !scenes/*/recon/scale.json
 !scenes/*/recon/world.json
 # Synthetic test scenes (pipeline/scripts/make_stairs_scene.py)
-scenes/stairs-synth/
+scenes/*-synth/
 
 # OS / editor
 .DS_Store

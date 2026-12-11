@@ -6,11 +6,15 @@ import numpy as np
 
 SAMPLE_POINTS = 50_000
 RANSAC_ITERS = 1000
-MAX_PLANES = 8
+MAX_PLANES = 16  # 8 ran out on a tiered hall: walls and stair slopes came before the front floor
 # MapAnything's floor is a few cm thick; at 2 cm it missed the 3% share and desk tops became the floor.
 INLIER_DIST_M = 0.05
 MIN_PLANE_SHARE = 0.03  # of the sampled points; anything smaller is furniture or noise
 MIN_UP_ALIGNMENT = 0.7  # |normal·up| of a horizontal plane; camera tilt can skew up_hint by ~35°, walls stay under this
+# With walls, up is known to a degree or two, which rules out the ~30° slope through a flight of steps.
+WALL_MAX_UP = 0.34  # |normal·up_hint| under this (over ~70° from up) is a wall
+PARALLEL_WALLS = 0.94  # |n1·n2| over this (under ~20° apart): too close to parallel to give an up direction
+FLOOR_ALIGNMENT_WITH_WALLS = 0.985  # a floor within ~10° of the walls' up
 
 
 @dataclass(frozen=True)
@@ -31,7 +35,8 @@ def fit_floor(points: np.ndarray, up_hint: np.ndarray, seed: int = 0) -> FloorPl
 
     Geometry alone can't tell floor from ceiling or wall (the whole room lies on one side of
     each), so `up_hint` gives the rough up direction, e.g. the mean camera up over the walk.
-    Expects points in meters.
+    Two walls that aren't parallel give the exact up (their cross product), which keeps the
+    slope through a flight of steps from passing as a floor. Expects points in meters.
     """
     rng = np.random.default_rng(seed)
     up = up_hint / np.linalg.norm(up_hint)
@@ -39,7 +44,7 @@ def fit_floor(points: np.ndarray, up_hint: np.ndarray, seed: int = 0) -> FloorPl
     remaining = points[keep]
     min_inliers = max(3, int(MIN_PLANE_SHARE * len(remaining)))
 
-    horizontal = []
+    planes: list[tuple[FloorPlane, int, float]] = []  # plane, inliers, centroid height along up
     for _ in range(MAX_PLANES):
         if len(remaining) < min_inliers:
             break
@@ -47,13 +52,29 @@ def fit_floor(points: np.ndarray, up_hint: np.ndarray, seed: int = 0) -> FloorPl
         if inliers.sum() < min_inliers:
             break
         plane = _least_squares_plane(remaining[inliers], up)
-        if plane.normal @ up >= MIN_UP_ALIGNMENT:
-            horizontal.append(plane)
+        planes.append((plane, int(inliers.sum()), float(remaining[inliers].mean(axis=0) @ up)))
         remaining = remaining[~inliers]
 
+    exact_up = _up_from_walls([(p, n) for p, n, _ in planes], up)
+    if exact_up is None:
+        horizontal = [(p, h) for p, _, h in planes if p.normal @ up >= MIN_UP_ALIGNMENT]
+    else:
+        horizontal = [(p, h) for p, _, h in planes if abs(p.normal @ exact_up) >= FLOOR_ALIGNMENT_WITH_WALLS]
     if not horizontal:
         raise RuntimeError("No floor found: the capture needs more of the floor in view.")
-    return min(horizontal, key=lambda p: -p.offset * (p.normal @ up))
+    # Lowest where its points are: a plane's height at the origin says little once it is tilted.
+    return min(horizontal, key=lambda ph: ph[1])[0]
+
+
+def _up_from_walls(planes: list[tuple[FloorPlane, int]], up: np.ndarray) -> np.ndarray | None:
+    """Cross product of the largest wall and the largest one not parallel to it, or None."""
+    walls = sorted(((n, p.normal) for p, n in planes if abs(p.normal @ up) < WALL_MAX_UP), key=lambda w: -w[0])
+    for _, other in walls[1:]:
+        if abs(walls[0][1] @ other) < PARALLEL_WALLS:
+            exact = np.cross(walls[0][1], other)
+            exact /= np.linalg.norm(exact)
+            return exact if exact @ up > 0 else -exact
+    return None
 
 
 def _ransac_inliers(points: np.ndarray, rng: np.random.Generator) -> np.ndarray:

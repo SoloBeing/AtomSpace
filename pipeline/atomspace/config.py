@@ -126,6 +126,10 @@ class ScenePaths:
     def topview(self) -> Path:
         return self.bundle / "topview.png"
 
+    @property
+    def floor(self) -> Path:
+        return self.bundle / "floor.png"
+
     def ensure(self) -> None:
         for d in (self.raw, self.frames, self.recon, self.logs, self.bundle):
             d.mkdir(parents=True, exist_ok=True)

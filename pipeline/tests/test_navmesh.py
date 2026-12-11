@@ -1,10 +1,11 @@
 import json
 
+import cv2
 import numpy as np
 
 from atomspace import bundle, navmesh
 from atomspace.config import NavmeshConfig, ScenePaths
-from atomspace.navmesh.obstacles import occupancy_grid
+from atomspace.navmesh.obstacles import occupancy_grid, tiered_grid
 from atomspace.navmesh.polygonize import build_navmesh, safe_cells, walkable_mesh
 from atomspace.reconstruct.export import write_ply
 from atomspace.reconstruct.scale import ScaleReference, save_reference
@@ -257,6 +258,7 @@ def test_run_end_to_end_from_recon_space(tmp_path):
     mesh = json.loads(paths.navmesh.read_text())
     vertices = np.array(mesh["vertices"])
     assert np.all(vertices[:, 1] == 0)
+    assert "floor" not in mesh and not paths.floor.exists()  # flat: today's grid, no height map
     triangles = np.array([p["v"] for p in mesh["polygons"]])
     _assert_margin_is_tight(vertices, triangles)
 
@@ -306,3 +308,87 @@ def test_topview_fills_unseen_floor_inside_the_room():
 
     assert tuple(image[int((2.0 - min_z) / CELL_M), int((2.0 - min_x) / CELL_M)]) == FLOOR
     assert tuple(image[0, 0]) in (NOTHING, (190, 198, 208, 255))  # a corner is wall or outside, never filled
+
+
+RISE, TREAD = 0.15, 0.35
+LANDING_Y = 4 * RISE
+
+
+def _stairs_room():
+    """Front floor (z 0-2), 4 steps of 0.15 x 0.35 m up to a landing at 0.6 m (z 3.4-5), walls, and a
+    0.4 m platform on the front floor (top only, as a capture would see it): too tall to step onto."""
+    parts = [_floor(0, 4, 0, 2), _floor(0, 4, 3.4, 5) + [0, LANDING_Y, 0], _floor(0.5, 1.5, 0.5, 1.5) + [0, 0.4, 0]]
+    for k in range(4):
+        z0, y = 2 + TREAD * k, RISE * (k + 1)
+        parts.append(_floor(0, 4, z0, z0 + TREAD) + [0, y, 0])
+        x, rise = np.meshgrid(np.arange(0, 4, STEP), np.arange(y - RISE, y, STEP))
+        parts.append(np.c_[x.ravel(), rise.ravel(), np.full(x.size, z0)])
+    walls = [_box(-0.1, 4.1, -0.1, 0, 2.5), _box(-0.1, 4.1, 5, 5.1, 2.5), _box(-0.1, 0, 0, 5, 2.5), _box(4, 4.1, 0, 5, 2.5)]
+    return np.vstack(parts + walls)
+
+
+WALK = np.c_[np.full(17, 2.0), np.linspace(0.5, 4.5, 17)]
+
+
+def _floor_at(grid, x, z):
+    return grid.floor_height[int((z - grid.origin_xz[1]) / grid.cell_size_m), int((x - grid.origin_xz[0]) / grid.cell_size_m)]
+
+
+def test_tiered_grid_follows_each_step_and_blocks_a_tall_one():
+    grid = tiered_grid(_stairs_room(), CFG, WALK)
+    assert abs(_floor_at(grid, 2, 1)) < 0.01
+    for k in range(4):
+        assert abs(_floor_at(grid, 2, 2 + TREAD * (k + 0.5)) - RISE * (k + 1)) < 0.01
+    assert abs(_floor_at(grid, 2, 4.5) - LANDING_Y) < 0.01
+
+    vertices, triangles = walkable_mesh(safe_cells(grid, CFG.agent_radius_m), grid)
+    for z in (1.0, 2 + TREAD * 2.5, 4.5):  # front floor, a step, the landing: one connected walk
+        assert _inside(vertices, triangles, 2.0, z)
+    assert not _inside(vertices, triangles, 1.0, 1.0)  # the 0.4 m platform
+    assert np.isclose(vertices[:, 1].max(), LANDING_Y, atol=0.01)
+
+
+def test_flat_grid_still_walls_off_the_steps():
+    # Flat rooms keep today's grid, which measures from y = 0: there the steps are obstacles.
+    vertices, triangles = _mesh(_stairs_room())
+    assert not _inside(vertices, triangles, 2.0, 4.5)
+
+
+def _stairs_scene(paths):
+    paths.ensure()
+    points = _stairs_room()
+    write_ply(paths.dense_points, points.astype(np.float32), np.zeros((len(points), 3), np.uint8))
+    frames = []
+    for x, z in WALK:
+        camera = np.eye(4)
+        camera[:3, 3] = [x, (0 if z < 2 else min(LANDING_Y, RISE * (int((z - 2) / TREAD) + 1))) + 1.6, z]
+        frames.append({"transform_matrix": camera.tolist()})
+    paths.transforms.write_text(json.dumps({"frames": frames}))
+    paths.ingest_meta.write_text(json.dumps({"track": "fallback", "keyframes": [f"{i:05d}.jpg" for i in range(len(WALK))]}))
+    save_reference(ScaleReference((0, 0, 0), (1, 0, 0), 1.0), paths.scale)
+
+
+def test_run_detects_steps_and_writes_floor_heights(tmp_path):
+    paths = ScenePaths(tmp_path / "stairs")
+    _stairs_scene(paths)
+    navmesh.run(paths, CFG)
+    bundle.run(paths)
+
+    mesh = json.loads(paths.navmesh.read_text())
+    floor = mesh["floor"]
+    image = cv2.imread(str(paths.bundle / floor["file"]), cv2.IMREAD_UNCHANGED).astype(int)
+    heights = (image[..., 2] + 256 * image[..., 1] - 32768) / 100
+
+    world = _world_from_recon(paths)
+    def height(x, z):
+        wx, _, wz, _ = world @ [x, 0, z, 1]
+        return heights[int((wz - floor["origin_xz"][1]) / floor["cell_m"]), int((wx - floor["origin_xz"][0]) / floor["cell_m"])]
+    # Within 1 cm: the floor fit's 5 cm band also takes in the foot of the first riser and tilts ~0.1°.
+    np.testing.assert_allclose([height(2, 1), height(2, 2 + TREAD * 1.5), height(2, 4.5)], [0, 2 * RISE, LANDING_Y], atol=0.01)
+
+
+def test_flat_flag_overrides_detection(tmp_path):
+    paths = ScenePaths(tmp_path / "stairs")
+    _stairs_scene(paths)
+    navmesh.run(paths, CFG, floors="flat")
+    assert "floor" not in json.loads(paths.navmesh.read_text()) and not paths.floor.exists()

@@ -48,7 +48,7 @@ def cmd_scale(args: argparse.Namespace) -> None:
 
 
 def cmd_navmesh(args: argparse.Namespace) -> None:
-    navmesh.run(_paths(args))
+    navmesh.run(_paths(args), floors=args.floors)
 
 
 def cmd_bundle(args: argparse.Namespace) -> None:
@@ -77,7 +77,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--a", nargs=3, type=float, required=True, metavar=("X", "Y", "Z"), help="point A, recon space")
     p.add_argument("--b", nargs=3, type=float, required=True, metavar=("X", "Y", "Z"), help="point B, recon space")
     p.add_argument("--distance", type=float, required=True, help="real distance between A and B in meters")
-    add("navmesh", cmd_navmesh, "carve walkable navmesh (needs metric scale)")
+    p = add("navmesh", cmd_navmesh, "carve walkable navmesh (needs metric scale)")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--flat", dest="floors", action="store_const", const="flat", help="one flat floor (skip detection)")
+    mode.add_argument("--multi-level", dest="floors", action="store_const", const="multi",
+                      help="steps or tiers: follow each floor height (skip detection)")
     add("bundle", cmd_bundle, "write manifest and validate the scene bundle")
 
     args = parser.parse_args(argv)

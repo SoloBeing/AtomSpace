@@ -30,7 +30,8 @@ def safe_cells(grid: OccupancyGrid, agent_radius_m: float) -> np.ndarray:
 
 
 def walkable_mesh(safe: np.ndarray, grid: OccupancyGrid) -> tuple[np.ndarray, np.ndarray]:
-    """Turns one connected region of safe cells into a triangle mesh at y = 0.
+    """Turns one connected region of safe cells into a triangle mesh, at y = 0 or, for a tiered grid,
+    each vertex at its cell's floor height.
 
     Returns (vertices (V, 3), triangles (T, 3)), counter-clockwise seen from above.
     Outlines run through the centres of boundary cells, so they stay inside the safe area.
@@ -46,7 +47,9 @@ def walkable_mesh(safe: np.ndarray, grid: OccupancyGrid) -> tuple[np.ndarray, np
     triangles = mapbox_earcut.triangulate_float64(outline, ends).reshape(-1, 3).astype(np.int64)
 
     x, z = (outline + 0.5).T * grid.cell_size_m + np.array(grid.origin_xz)[:, None]
-    vertices = np.stack([x, np.zeros_like(x), z], axis=1)
+    cols, rows = outline.astype(int).T
+    y = np.zeros_like(x) if grid.floor_height is None else grid.floor_height[rows, cols]
+    vertices = np.stack([x, y, z], axis=1)
 
     # With +Y up, x × z points down, so counter-clockwise from above is negative area in (x, z).
     a, b, c = (vertices[triangles[:, i]] for i in range(3))

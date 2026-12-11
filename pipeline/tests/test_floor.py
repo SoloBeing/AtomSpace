@@ -50,3 +50,26 @@ def test_rough_up_hint_is_enough():
     points = _room(rng, n_walls=6000)
     restored = _floor_height_after_alignment(points, _random_rigid(rng), hint=tilted)
     assert np.abs(restored[:5000, 1]).max() < 0.02
+
+
+def _tiered_hall(rng, n=40_000) -> np.ndarray:
+    """6 x 3 m front floor, then 10 tiers of 0.15 x 0.35 m up to a 2 m landing at 1.5 m, two walls."""
+    def sheet(count, x, y, z):
+        return np.c_[x(count), y(count), z(count)]
+    u = lambda a, b: (lambda k: rng.uniform(a, b, k))
+    c = lambda v: (lambda k: np.full(k, v))
+    parts = [sheet(n, u(0, 6), c(0.0), u(0, 3)), sheet(n // 2, u(0, 6), c(1.5), u(6.5, 8.5))]
+    for k in range(10):
+        z0 = 3 + 0.35 * k
+        parts.append(sheet(n // 10, u(0, 6), c(0.15 * (k + 1)), u(z0, z0 + 0.35)))
+        parts.append(sheet(n // 20, u(0, 6), u(0.15 * k, 0.15 * (k + 1)), c(z0)))
+    parts += [sheet(n, c(0.0), u(0, 4), u(0, 8.5)), sheet(n, u(0, 6), u(0, 4), c(8.5))]
+    return np.vstack(parts)
+
+
+def test_floor_of_a_tiered_hall_is_the_front_floor_not_the_slope_of_the_steps():
+    # The step edges line up into a ~23° plane that once passed as the floor and tilted the whole scene.
+    rng = np.random.default_rng(3)
+    restored = _floor_height_after_alignment(_tiered_hall(rng), _random_rigid(rng))
+    assert np.abs(restored[:40_000, 1]).max() < 0.02
+    np.testing.assert_allclose(restored[40_000:60_000, 1], 1.5, atol=0.02)  # the landing stays level

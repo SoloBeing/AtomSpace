@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec3 } from '../scene/loader';
-import { walkAlong, yawTowards } from './autoWalk';
+import { walkAlong, yawGap, yawTowards } from './autoWalk';
 
 const path: Vec3[] = [
   [0, 0, 0],
@@ -34,5 +34,13 @@ describe('yawTowards', () => {
 
   it('has no direction for a zero step', () => {
     expect(yawTowards([1, 0, 1], [1, 0.3, 1])).toBeNull();
+  });
+});
+
+describe('yawGap', () => {
+  it('goes the short way round', () => {
+    expect(yawGap(3, -3)).toBeCloseTo(2 * Math.PI - 6);
+    expect(yawGap(0, Math.PI)).toBeCloseTo(Math.PI);
+    expect(yawGap(-0.5, 0.5)).toBeCloseTo(1);
   });
 });

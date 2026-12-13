@@ -10,6 +10,8 @@ export interface SplatViewer {
   onFrame(callback: (dtSeconds: number) => void): void;
   /** Resolves with the world point on the splat under the next canvas click, or null if it hit nothing. */
   pickNextClick(): Promise<THREE.Vector3 | null>;
+  /** The world point on the splat at (x, y) CSS pixels from the canvas's top left, or null if it hits nothing. */
+  pickAt(x: number, y: number): THREE.Vector3 | null;
   /** True while pickNextClick is waiting: other click handlers should leave that click alone. */
   readonly picking: boolean;
 }
@@ -67,13 +69,13 @@ export async function createSplatViewer(
     onProgress: (percent) => onProgress?.(percent),
   });
 
-  const pickAt = (event: MouseEvent): THREE.Vector3 | null => {
+  const pickAt = (x: number, y: number): THREE.Vector3 | null => {
     const rect = renderer.domElement.getBoundingClientRect();
     const { raycaster, splatMesh } = splats.viewer;
     camera.updateMatrixWorld();
     raycaster.setFromCameraAndScreenPosition(
       camera,
-      new THREE.Vector2(event.clientX - rect.left, event.clientY - rect.top),
+      new THREE.Vector2(x, y),
       new THREE.Vector2(rect.width, rect.height),
     );
     const hits: { origin: THREE.Vector3 }[] = [];
@@ -102,10 +104,12 @@ export async function createSplatViewer(
           event.stopImmediatePropagation();
           renderer.domElement.removeEventListener('click', onClick, true);
           picking = false;
-          resolve(pickAt(event));
+          const rect = renderer.domElement.getBoundingClientRect();
+          resolve(pickAt(event.clientX - rect.left, event.clientY - rect.top));
         };
         renderer.domElement.addEventListener('click', onClick, true);
       }),
+    pickAt,
     get picking() {
       return picking;
     },

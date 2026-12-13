@@ -21,3 +21,8 @@ export function yawTowards(a: Vec3, b: Vec3): number | null {
   const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
   return dx * dx + dz * dz < 1e-12 ? null : Math.atan2(-dx, -dz);
 }
+
+/** How far apart two yaws are, the short way round: 0 to π. */
+export function yawGap(a: number, b: number): number {
+  return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+}

@@ -16,7 +16,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     profile = resolve_profile(args.profile)
     print(f"Profile: {profile.name}")
     ingest.run(Path(args.video), paths, profile.max_keyframes)
-    reconstruct.run(paths)
+    reconstruct.run(paths, pose_pairs=args.pose_pairs)
     splat.run(paths, profile)
     if metric_factor(paths) is not None:
         navmesh.run(paths)
@@ -33,7 +33,7 @@ def cmd_ingest(args: argparse.Namespace) -> None:
 
 
 def cmd_reconstruct(args: argparse.Namespace) -> None:
-    reconstruct.run(_paths(args))
+    reconstruct.run(_paths(args), pose_pairs=args.pose_pairs)
 
 
 def cmd_splat(args: argparse.Namespace) -> None:
@@ -69,9 +69,13 @@ def main(argv: list[str] | None = None) -> None:
         p.set_defaults(fn=fn)
         return p
 
-    add("run", cmd_run, "full pipeline: ingest -> reconstruct -> splat -> navmesh -> bundle", video=True)
+    pose_pairs_help = ("bundle adjustment matches only views whose MapAnything poses overlap (video neighbours + "
+                       "nearby cameras looking the same way) instead of every pair: faster; default is every pair")
+    p = add("run", cmd_run, "full pipeline: ingest -> reconstruct -> splat -> navmesh -> bundle", video=True)
+    p.add_argument("--pose-pairs", action="store_true", help=pose_pairs_help)
     add("ingest", cmd_ingest, "slice frames, drop blurry/duplicate ones", video=True)
-    add("reconstruct", cmd_reconstruct, "camera poses + dense points (GPU)")
+    p = add("reconstruct", cmd_reconstruct, "camera poses + dense points (GPU)")
+    p.add_argument("--pose-pairs", action="store_true", help=pose_pairs_help)
     add("splat", cmd_splat, "train 3D Gaussian splat (GPU)")
     p = add("scale", cmd_scale, "set metric scale from two points and their real distance")
     p.add_argument("--a", nargs=3, type=float, required=True, metavar=("X", "Y", "Z"), help="point A, recon space")

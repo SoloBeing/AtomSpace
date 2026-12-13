@@ -23,13 +23,19 @@ SIFT_PEAK_THRESHOLD = 0.002
 THRESHOLDS_PX = (16.0, 8.0, 4.0)
 # A view with fewer triangulated points than this isn't held by BA; it keeps MapAnything's pose.
 MIN_OBSERVATIONS = 30
+# Pose-guided matching (option): instead of every pair (~80k at 400 views), match each view with the next
+# few in the video and with the nearest cameras that look the same way; MapAnything's poses say which overlap.
+SEQUENTIAL_PAIRS = 10
+POSE_NEIGHBOURS = 20
+POSE_MAX_ANGLE_DEG = 60.0
 
 
-def reconstruct(frames: list[Path], work_dir: Path) -> Reconstruction:
+def reconstruct(frames: list[Path], work_dir: Path, pose_pairs: bool = False) -> Reconstruction:
     """MapAnything (Apache-2.0 weights) gives poses, intrinsics and a dense cloud in one pass; COLMAP
     bundle adjustment then sharpens the poses, which a feed-forward model can't do (the splat streaks).
 
     MapAnything's output is roughly metric; the user's scale reference still decides the final scale.
+    `pose_pairs` matches only the views MapAnything's poses say overlap, instead of every pair.
     """
     vram = vram_gib()
     if vram is not None and vram < MIN_VRAM_GIB:
@@ -45,7 +51,7 @@ def reconstruct(frames: list[Path], work_dir: Path) -> Reconstruction:
     shutil.rmtree(work_dir, ignore_errors=True)
     work_dir.mkdir(parents=True)
     try:
-        c2w, K = bundle_adjust(frames[0].parent, names, c2w, K, (W, H), work_dir)
+        c2w, K = bundle_adjust(frames[0].parent, names, c2w, K, (W, H), work_dir, pose_pairs)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
     return Reconstruction(names, K, c2w, points, colors)
@@ -122,8 +128,9 @@ def to_frame_pixels(K: np.ndarray, model_hw: tuple[int, int], frame_size: tuple[
 
 
 def bundle_adjust(frames_dir: Path, names: list[str], c2w: np.ndarray, K: np.ndarray,
-                  frame_size: tuple[int, int], work_dir: Path) -> tuple[np.ndarray, np.ndarray]:
-    """SIFT + exhaustive matching, then triangulation with MapAnything's poses held fixed, so matches
+                  frame_size: tuple[int, int], work_dir: Path,
+                  pose_pairs: bool = False) -> tuple[np.ndarray, np.ndarray]:
+    """SIFT + exhaustive (or, with `pose_pairs`, pose-guided) matching, then triangulation with MapAnything's poses held fixed, so matches
     that disagree with them (repeated desks) fail to triangulate, which is what broke plain COLMAP.
     Then BA of poses and ONE shared focal (one phone video = one lens), robust loss, loose to tight.
 
@@ -141,7 +148,15 @@ def bundle_adjust(frames_dir: Path, names: list[str], c2w: np.ndarray, K: np.nda
                        reader_options=p.ImageReaderOptions(camera_model="PINHOLE",
                                                            camera_params=f"{f0},{f0},{W / 2},{H / 2}"),
                        extraction_options=ext)
-    p.match_exhaustive(db_path)
+    print(f"BA: features in {time.monotonic() - t:.0f} s", flush=True)
+    if pose_pairs:
+        pairs = overlapping_pairs(c2w)
+        pair_list = work_dir / "pairs.txt"
+        pair_list.write_text("".join(f"{names[i]} {names[j]}\n" for i, j in pairs))
+        print(f"BA: pose-guided matching, {len(pairs):,} of {len(names) * (len(names) - 1) // 2:,} pairs", flush=True)
+        p.match_image_pairs(db_path, pairing_options=p.ImportedPairingOptions(match_list_path=str(pair_list)))
+    else:
+        p.match_exhaustive(db_path)
     print(f"BA: features and matches in {time.monotonic() - t:.0f} s", flush=True)
 
     db = p.Database.open(db_path)
@@ -191,6 +206,24 @@ def bundle_adjust(frames_dir: Path, names: list[str], c2w: np.ndarray, K: np.nda
           f"camera shift median {np.median(moved):.3f} max {moved.max():.3f}, frame scale {s:.3f}", flush=True)
     K_out = np.array([[fx, 0, W / 2], [0, fy, H / 2], [0, 0, 1]])
     return out, np.repeat(K_out[None], len(names), axis=0)
+
+
+def overlapping_pairs(c2w: np.ndarray, sequential: int = SEQUENTIAL_PAIRS, neighbours: int = POSE_NEIGHBOURS,
+                      max_angle_deg: float = POSE_MAX_ANGLE_DEG) -> list[tuple[int, int]]:
+    """View pairs (i < j) worth matching: each view with the next `sequential` in the video, and with its
+    `neighbours` nearest cameras whose viewing directions are within `max_angle_deg` of its own."""
+    n = len(c2w)
+    pairs = {(i, j) for i in range(n) for j in range(i + 1, min(i + 1 + sequential, n))}
+    centres = c2w[:, :3, 3]
+    looks = c2w[:, :3, 2]  # the viewing axis; any fixed column works, the angle between two views is the same
+    looks = looks / np.linalg.norm(looks, axis=1, keepdims=True)
+    distance = np.linalg.norm(centres[:, None] - centres[None], axis=2)
+    alike = looks @ looks.T >= np.cos(np.radians(max_angle_deg))
+    for i in range(n):
+        candidates = np.flatnonzero(alike[i] & (np.arange(n) != i))
+        for j in candidates[np.argsort(distance[i, candidates])][:neighbours]:
+            pairs.add((min(i, j), max(i, j)))
+    return sorted(pairs)
 
 
 def similarity(src: np.ndarray, dst: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:

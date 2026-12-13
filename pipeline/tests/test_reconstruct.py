@@ -7,7 +7,7 @@ from PIL import Image
 from atomspace.config import ScenePaths
 from atomspace.reconstruct import mapanything_sfm
 from atomspace.reconstruct.export import Reconstruction, read_ply, write_reconstruction
-from atomspace.reconstruct.mapanything_sfm import similarity, to_frame_pixels
+from atomspace.reconstruct.mapanything_sfm import overlapping_pairs, similarity, to_frame_pixels
 
 
 def test_intrinsics_map_back_to_keyframe_pixels():
@@ -31,6 +31,30 @@ def test_similarity_recovers_scale_rotation_shift():
     s, R_, t = similarity(src, dst)
     np.testing.assert_allclose([s, *t], [1.53, 1, -2, 3], atol=1e-9)
     np.testing.assert_allclose(R_, R, atol=1e-9)
+
+
+def _cameras(centres, looks):
+    """c2w with each camera's third axis along `looks` (only that column matters to the pairing)."""
+    c2w = np.tile(np.eye(4), (len(centres), 1, 1))
+    c2w[:, :3, 3] = centres
+    c2w[:, :3, 2] = looks
+    return c2w
+
+
+def test_overlapping_pairs_keeps_video_neighbours():
+    # Five cameras in a line, all looking more than 60 degrees apart: only the video order pairs them.
+    angles = np.arange(5) * np.radians(72)
+    c2w = _cameras(np.c_[np.arange(5.0), np.zeros(5), np.zeros(5)], np.c_[np.cos(angles), np.zeros(5), np.sin(angles)])
+    assert overlapping_pairs(c2w, sequential=2, neighbours=5) == [(i, j) for i in range(5) for j in (i + 1, i + 2) if j < 5]
+
+
+def test_overlapping_pairs_joins_a_revisit_but_not_the_opposite_wall():
+    # 0-2 walk along +x looking +z; 3 comes back to camera 0's spot looking +z too; 4 stands there looking -z.
+    centres = np.array([[0, 0, 0], [5, 0, 0], [10, 0, 0], [0.2, 0, 0], [0.1, 0, 0]], float)
+    looks = np.array([[0, 0, 1]] * 4 + [[0, 0, -1]], float)
+    pairs = overlapping_pairs(_cameras(centres, looks), sequential=1, neighbours=1)
+    assert (0, 3) in pairs  # the revisit, far apart in the video
+    assert (0, 4) not in pairs and (3, 4) in pairs  # 3-4 only as video neighbours
 
 
 def test_reconstruct_refuses_a_small_gpu(monkeypatch, tmp_path):

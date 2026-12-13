@@ -4,10 +4,11 @@ import { mountNavmeshOverlay } from './admin/navmeshOverlay';
 import { mountPoiEditor } from './admin/poiEditor';
 import { mountRouteTool } from './admin/routeTool';
 import { mountScaleTool } from './admin/scaleTool';
-import { FirstPersonControls } from './controls/firstPerson';
-import { NavmeshGuard, toFloor } from './controls/navmeshGuard';
+import { FirstPersonControls, WALK_SPEED_MPS } from './controls/firstPerson';
+import { EYE_HEIGHT_M, NavmeshGuard, toFloor } from './controls/navmeshGuard';
 import { WalkSounds } from './controls/sounds';
 import { isTouchDevice, mountLandscapeFullscreen, mountTouchButtons, mountTouchControls } from './controls/touch';
+import { walkAlong, yawTowards } from './nav/autoWalk';
 import { Directions } from './nav/directions';
 import { Pathfinder, routeLength } from './nav/pathfinder';
 import { createRouteLine } from './nav/routeLine';
@@ -27,6 +28,10 @@ import { formatDistance, mountRouteStatus } from './ui/routeStatus';
 import { mountSearchBar } from './ui/searchBar';
 import { createSplash, mountSplashButton } from './ui/splash';
 import { mountWorldCarousel, mountWorldsLink } from './ui/worldCarousel';
+
+const SNAP_M = 0.3; // a map tap this close to walkable floor counts as on it
+const LOOK_CANCEL_RAD = 0.1; // looking around this much stops an auto-walk
+const TURN_EASE_S = 0.2; // auto-walk turns to face the way it goes in about half a second
 
 async function start(app: HTMLElement, sceneName: string, params: URLSearchParams) {
   const admin = params.has('admin');
@@ -88,10 +93,43 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
         bundle.pois,
         touch,
         plan ? { url: `${bundle.baseUrl}/${plan.file}`, bounds: plan.bounds_xz } : null,
+        {
+          snap: (x, z) => {
+            if (!guard) return null;
+            const spot = guard.nearestPosition(x, z);
+            return Math.hypot(spot.x - x, spot.z - z) <= SNAP_M ? toFloor(spot) : null;
+          },
+          nearPoi: (poi) => (guard ? routeEnd(poi, guard) : null),
+          walk: (to, poi) => autoWalk(to, poi?.name ?? 'the marked spot'),
+          teleport: (to, poi) => {
+            autoPath = null;
+            viewer.camera.position.set(to[0], to[1] + EYE_HEIGHT_M, to[2]);
+            if (poi) viewer.camera.lookAt(poi.position[0], viewer.camera.position.y, poi.position[2]);
+            bob.set(0, 0, 0);
+            controls.stop();
+            directions?.update(to); // a route in progress redraws from here
+          },
+        },
       )
     : null;
   if (minimap) viewer.onFrame(() => minimap.draw(viewer.camera));
   const ribbon = createRouteLine(viewer.scene);
+  // Auto-walk: the route still to walk, from the map card. Steering, or looking around, hands control back.
+  let autoPath: Vec3[] | null = null;
+  let lookedAway = 0;
+  controls.onLook = (yaw, pitch) => {
+    lookedAway += Math.abs(yaw) + Math.abs(pitch);
+    if (lookedAway > LOOK_CANCEL_RAD) autoPath = null; // a nudge of the mouse isn't looking around
+  };
+  const autoWalk = (to: Vec3, name: string) => {
+    const from = toFloor(viewer.camera.position);
+    const path = pathfinder?.findPath(from, to);
+    if (!path || !directions) return;
+    destination = name;
+    directions.start(from, to);
+    autoPath = path;
+    lookedAway = 0;
+  };
   // Cancelling stops the route, which hides the banner.
   const routeStatus = mountRouteStatus(app, () => directions?.stop());
   let destination = '';
@@ -111,7 +149,10 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
         (event) => {
           if (event.kind === 'route') routeStatus.route(destination, event.metres);
           else if (event.kind === 'arrived') routeStatus.arrived(destination);
-          else routeStatus.hide();
+          else {
+            routeStatus.hide();
+            autoPath = null;
+          }
         },
       )
     : null;
@@ -121,6 +162,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   let trip = 0;
   const goTo = (poi: Poi) => {
     card.hide();
+    autoPath = null;
     // With a navmesh, show the way and let the user walk it.
     if (directions && guard) {
       destination = poi.name; // before start(), which reports the first distance straight away
@@ -191,7 +233,22 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     }
     const position = viewer.camera.position;
     position.sub(bob); // walk from where the body is, not the bobbing head
-    const delta = controls.desiredMove(dt);
+    let delta = controls.desiredMove(dt);
+    if (autoPath && controls.steering) autoPath = null;
+    if (autoPath) {
+      // Walk the route from where we actually are, so sliding along a wall doesn't add up.
+      const from = toFloor(position);
+      const ahead = walkAlong([from, ...autoPath.slice(1)], WALK_SPEED_MPS * Math.min(dt, 0.1));
+      delta = new THREE.Vector3(ahead[0][0] - from[0], 0, ahead[0][2] - from[2]);
+      const yaw = ahead.length > 1 ? yawTowards(ahead[0], ahead[1]) : yawTowards(from, ahead[0]);
+      if (yaw !== null) {
+        const euler = new THREE.Euler().setFromQuaternion(viewer.camera.quaternion, 'YXZ');
+        const turn = Math.atan2(Math.sin(yaw - euler.y), Math.cos(yaw - euler.y)); // the short way round
+        euler.y += turn * (1 - Math.exp(-dt / TURN_EASE_S));
+        viewer.camera.quaternion.setFromEuler(euler);
+      }
+      autoPath = ahead.length > 1 ? ahead : null;
+    }
     if (delta.lengthSq() > 0) {
       const before = position.clone();
       position.copy(guard ? guard.tryMove(position, delta) : position.clone().add(delta));

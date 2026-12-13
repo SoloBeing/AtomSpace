@@ -378,6 +378,73 @@ body {
   display: none;
 }
 
+/* Narrow phones: the How to Play button (top right) would sit on the eyebrow, so the header starts below it. */
+@media (max-width: 600px) {
+  .worlds-eyebrow {
+    margin-top: 64px;
+  }
+}
+
+/* Phones on their side: too short to stack header, cards and dots, so the header takes the left column. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .worlds {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    grid-template-rows: 1fr auto;
+    align-items: stretch; /* the card box has no height of its own (container-type: size) */
+    justify-items: center;
+  }
+
+  .worlds-header {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+
+  .worlds-carousel {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .worlds-footer {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  /* Shrinks to a "?" square in the corner, clear of the card; the full text stays its accessible name. */
+  #app .splash-open {
+    top: 8px;
+    right: 8px;
+    width: 40px;
+    padding: 0;
+    font-size: 0;
+  }
+
+  #app .splash-open::before {
+    content: '?';
+    font-size: 1.1rem;
+  }
+
+  /* Up/down beside the card's left edge, stacked at its middle, so they don't cover cards scrolling by. */
+  #app .worlds-carousel button {
+    left: calc(50% - min(560px, 82vw, 95cqh) / 2 - 12px); /* same width as --card-w */
+    transform: translateX(-100%);
+  }
+
+  #app .worlds-carousel button:active {
+    transform: translate(-100%, 2px);
+  }
+
+  #app .worlds-carousel button:first-child {
+    top: calc(50% - 52px);
+  }
+
+  #app .worlds-carousel button:last-child {
+    top: calc(50% + 8px);
+    bottom: auto;
+  }
+}
+
 .world-card {
   position: relative;
   flex: none;

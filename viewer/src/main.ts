@@ -7,7 +7,7 @@ import { mountScaleTool } from './admin/scaleTool';
 import { FirstPersonControls } from './controls/firstPerson';
 import { NavmeshGuard, toFloor } from './controls/navmeshGuard';
 import { WalkSounds } from './controls/sounds';
-import { isTouchDevice, mountTouchControls } from './controls/touch';
+import { isTouchDevice, mountLandscapeFullscreen, mountTouchButtons, mountTouchControls } from './controls/touch';
 import { Directions } from './nav/directions';
 import { Pathfinder, routeLength } from './nav/pathfinder';
 import { createRouteLine } from './nav/routeLine';
@@ -68,7 +68,11 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     });
     splash.showModal();
   }
-  if (touch) mountTouchControls(app, viewer.domElement, controls);
+  if (touch) {
+    mountTouchControls(app, viewer.domElement, controls);
+    mountTouchButtons(app, controls, sounds);
+    mountLandscapeFullscreen();
+  }
   // The FPS counter, route banner and POI card are mounted before the search bar, so its results draw over them.
   viewer.onFrame(mountFpsCounter(app));
   const pins = createPins(viewer.scene, bundle.pois);

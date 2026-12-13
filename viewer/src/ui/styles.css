@@ -880,8 +880,8 @@ body {
 
 .touch-stick {
   position: absolute;
-  bottom: 24px;
-  left: 24px;
+  bottom: 16px;
+  left: 16px;
   display: grid;
   place-items: center;
   width: 120px;
@@ -897,6 +897,40 @@ body {
   height: 48px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.6);
+}
+
+/* Stacked above the touch minimap (bottom right, 120 px), centred on it. */
+.touch-button {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+  background: rgba(17, 17, 17, 0.5);
+  color: #fff;
+  touch-action: manipulation; /* no double-tap zoom */
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touch-button:active {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.touch-jump {
+  bottom: 148px;
+  right: 44px;
+  width: 64px;
+  height: 64px;
+  font-size: 30px;
+}
+
+.touch-mute {
+  bottom: 224px;
+  right: 54px;
+  width: 44px;
+  height: 44px;
+  font-size: 20px;
 }
 
 .route-status {
@@ -1154,6 +1188,8 @@ body {
 #app .minimap.touch {
   left: auto;
   right: 16px; /* the walk joystick has the bottom left */
+  width: 120px; /* half a phone's width at 180; the canvas just draws scaled down */
+  height: 120px;
 }
 
 @media (prefers-reduced-motion: reduce) {

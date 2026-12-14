@@ -14,7 +14,7 @@ FLOOR_WINDOW_M = 0.05  # MapAnything's floor is a few cm thick
 MIN_FLOOR_POINTS = 1  # one point within ankle height was enough for a flat floor before; keep it
 KEY_SPAN_M = 1000.0  # sort key spacing per cell, far above any height range
 SMOOTH_STEP_M = 0.04  # neighbouring cells closer than this lie on one surface
-MIN_SURFACE_CELLS = 40  # 0.1 m2; smaller surfaces are specks, too noisy to set a height
+MIN_SURFACE_CELLS = 10  # smaller surfaces are specks; a house stair tread has only a few dozen level cells
 
 
 @dataclass

@@ -149,6 +149,14 @@ def test_doorway_narrower_than_the_agent_keeps_the_larger_room_only():
     assert not _inside(vertices, triangles, 1.5, 2.0)
 
 
+def test_the_walked_room_wins_over_a_larger_one():
+    grid = occupancy_grid(_two_rooms(gap=0.6), CFG)
+    walked = np.array([[1.0, 2.0], [1.5, 2.0]])
+    vertices, triangles = walkable_mesh(safe_cells(grid, CFG.agent_radius_m, walked), grid)
+    assert _inside(vertices, triangles, 1.5, 2.0)
+    assert not _inside(vertices, triangles, 6.0, 2.0)
+
+
 def test_navmesh_topology():
     vertices, triangles = _mesh(_walled_room(_box(2, 3, 1.5, 2.5)))
     mesh = build_navmesh(vertices, triangles, CFG)
@@ -391,3 +399,13 @@ def test_flat_flag_overrides_detection(tmp_path):
     _stairs_scene(paths)
     navmesh.run(paths, CFG, floors="flat")
     assert "floor" not in json.loads(paths.navmesh.read_text()) and not paths.floor.exists()
+
+
+def test_tiered_grid_keeps_the_height_of_small_house_stair_treads():
+    # 0.5 m wide, 0.25 m deep: only about thirty cells of each tread are level.
+    parts = [_floor(0, 2, 0, 2)]
+    for k in range(4):
+        parts.append(_floor(0.75, 1.25, 2 + 0.25 * k, 2.25 + 0.25 * k) + [0, 0.18 * (k + 1), 0])
+    grid = tiered_grid(np.vstack(parts), CFG)
+    for k in range(4):
+        assert abs(_floor_at(grid, 1, 2.125 + 0.25 * k) - 0.18 * (k + 1)) < 0.02

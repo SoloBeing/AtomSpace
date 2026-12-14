@@ -9,9 +9,10 @@ from .obstacles import OccupancyGrid
 SIMPLIFY_CELLS = 0.75  # outline simplification tolerance
 
 
-def safe_cells(grid: OccupancyGrid, agent_radius_m: float) -> np.ndarray:
-    """(H, W) bool: cells at least `agent_radius_m` from anything unwalkable, keeping only the
-    largest connected region so every point of the navmesh can be reached from every other."""
+def safe_cells(grid: OccupancyGrid, agent_radius_m: float, walked_xz: np.ndarray | None = None) -> np.ndarray:
+    """(H, W) bool: cells at least `agent_radius_m` from anything unwalkable, keeping only one
+    connected region so every point of the navmesh can be reached from every other: the largest,
+    or with `walked_xz` (camera positions) the one most of them are in."""
     walkable = grid.observed & ~grid.blocked
     walkable[[0, -1], :] = False
     walkable[:, [0, -1]] = False
@@ -26,7 +27,12 @@ def safe_cells(grid: OccupancyGrid, agent_radius_m: float) -> np.ndarray:
             f"No walkable area left after keeping {agent_radius_m} m from obstacles. "
             "Check the scale reference, or capture more of the floor."
         )
-    return labels == 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])
+    visits = np.zeros(count)
+    if walked_xz is not None:
+        cols, rows = np.floor((walked_xz - grid.origin_xz) / grid.cell_size_m).astype(int).T
+        inside = (rows >= 0) & (rows < safe.shape[0]) & (cols >= 0) & (cols < safe.shape[1])
+        visits = np.bincount(labels[rows[inside], cols[inside]], minlength=count)
+    return labels == max(range(1, count), key=lambda i: (visits[i], stats[i, cv2.CC_STAT_AREA]))
 
 
 def walkable_mesh(safe: np.ndarray, grid: OccupancyGrid) -> tuple[np.ndarray, np.ndarray]:

@@ -52,7 +52,8 @@ def run(paths: ScenePaths, cfg: NavmeshConfig = NavmeshConfig(), floors: str | N
         if floors == "flat":
             print("Floor: flat (forced)")
         grid = occupancy_grid(points_world, cfg, walked_xz=walked)
-    safe = safe_cells(grid, cfg.agent_radius_m)
+    # On steps the largest region can be one nobody was in (a corridor seen through a door).
+    safe = safe_cells(grid, cfg.agent_radius_m, walked if grid.floor_height is not None else None)
     vertices, triangles = walkable_mesh(safe, grid)
     navmesh = build_navmesh(vertices, triangles, cfg)
     paths.floor.unlink(missing_ok=True)  # a flat rerun must not leave a tiered run's heights behind

@@ -4,10 +4,11 @@ import { mountNavmeshOverlay } from './admin/navmeshOverlay';
 import { mountPoiEditor } from './admin/poiEditor';
 import { mountRouteTool } from './admin/routeTool';
 import { mountScaleTool } from './admin/scaleTool';
-import { FirstPersonControls } from './controls/firstPerson';
+import { FirstPersonControls, WALK_SPEED_MPS } from './controls/firstPerson';
 import { EYE_HEIGHT_M, NavmeshGuard, toFloor } from './controls/navmeshGuard';
 import { WalkSounds } from './controls/sounds';
-import { isTouchDevice, mountTouchControls } from './controls/touch';
+import { isTouchDevice, mountLandscapeFullscreen, mountTouchButtons, mountTouchControls } from './controls/touch';
+import { walkAlong, yawGap, yawTowards } from './nav/autoWalk';
 import { Directions } from './nav/directions';
 import { Pathfinder, routeLength } from './nav/pathfinder';
 import { createRouteLine } from './nav/routeLine';
@@ -27,6 +28,15 @@ import { formatDistance, mountRouteStatus } from './ui/routeStatus';
 import { mountSearchBar } from './ui/searchBar';
 import { createSplash, mountSplashButton } from './ui/splash';
 import { mountWorldCarousel, mountWorldsLink } from './ui/worldCarousel';
+
+const SNAP_M = 0.3; // a map tap this close to walkable floor counts as on it
+const LOOK_TAKEOVER_RAD = 0.1; // looking around this much takes the view back from an auto-walk (a nudge doesn't)
+const LOOK_AWAY_RAD = (3 * Math.PI) / 4; // 135°: only looking well behind you, away from both the goal and the way ahead, stops it
+const TURN_EASE_S = 0.2; // auto-walk turns to face the way it goes in about half a second
+const TAP_SLOP_PX = 10; // a touch that moves further than this was a drag (look or walk), not a tap
+const TAP_MS = 400;
+const TAP_FLOOR_M = 0.75; // a tapped splat point this close (sideways) to walkable floor counts as on it...
+const TAP_FLOOR_RISE_M = 0.3; // ...if it's no higher than this above it: not a desk top or a wall
 
 async function start(app: HTMLElement, sceneName: string, params: URLSearchParams) {
   const admin = params.has('admin');
@@ -68,7 +78,11 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     });
     splash.showModal();
   }
-  if (touch) mountTouchControls(app, viewer.domElement, controls);
+  if (touch) {
+    mountTouchControls(app, viewer.domElement, controls);
+    mountTouchButtons(app, controls, sounds);
+    mountLandscapeFullscreen();
+  }
   // The FPS counter, route banner and POI card are mounted before the search bar, so its results draw over them.
   viewer.onFrame(mountFpsCounter(app));
   const pins = createPins(viewer.scene, bundle.pois);
@@ -84,10 +98,43 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
         bundle.pois,
         touch,
         plan ? { url: `${bundle.baseUrl}/${plan.file}`, bounds: plan.bounds_xz } : null,
+        {
+          snap: (x, z) => {
+            if (!guard) return null;
+            const spot = guard.nearestPosition(x, z);
+            return Math.hypot(spot.x - x, spot.z - z) <= SNAP_M ? toFloor(spot) : null;
+          },
+          nearPoi: (poi) => (guard ? routeEnd(poi, guard) : null),
+          walk: (to, poi) => autoWalk(to, poi?.name ?? 'the marked spot'),
+          teleport: (to, poi) => {
+            autoPath = null;
+            viewer.camera.position.set(to[0], to[1] + EYE_HEIGHT_M, to[2]);
+            if (poi) viewer.camera.lookAt(poi.position[0], viewer.camera.position.y, poi.position[2]);
+            bob.set(0, 0, 0);
+            controls.stop();
+            directions?.update(to); // a route in progress redraws from here
+          },
+        },
       )
     : null;
   if (minimap) viewer.onFrame(() => minimap.draw(viewer.camera));
   const ribbon = createRouteLine(viewer.scene);
+  // Auto-walk: the route still to walk. Steering stops it. Looking around takes over the view but keeps
+  // walking, unless you look away from both the goal and the way ahead.
+  let autoPath: Vec3[] | null = null;
+  let lookedAway = 0;
+  controls.onLook = (yaw, pitch) => {
+    lookedAway += Math.abs(yaw) + Math.abs(pitch);
+  };
+  const autoWalk = (to: Vec3, name: string) => {
+    const from = toFloor(viewer.camera.position);
+    const path = pathfinder?.findPath(from, to);
+    if (!path || !directions) return;
+    destination = name;
+    directions.start(from, to);
+    autoPath = path;
+    lookedAway = 0;
+  };
   // Cancelling stops the route, which hides the banner.
   const routeStatus = mountRouteStatus(app, () => directions?.stop());
   let destination = '';
@@ -107,7 +154,10 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
         (event) => {
           if (event.kind === 'route') routeStatus.route(destination, event.metres);
           else if (event.kind === 'arrived') routeStatus.arrived(destination);
-          else routeStatus.hide();
+          else {
+            routeStatus.hide();
+            autoPath = null;
+          }
         },
       )
     : null;
@@ -117,6 +167,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   let trip = 0;
   const goTo = (poi: Poi) => {
     card.hide();
+    autoPath = null;
     // With a navmesh, show the way and let the user walk it.
     if (directions && guard) {
       destination = poi.name; // before start(), which reports the first distance straight away
@@ -138,6 +189,23 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     const path = pathfinder.findPath(toFloor(viewer.camera.position), routeEnd(poi, guard));
     return path ? `${formatDistance(routeLength(path))} walk from here` : 'No walking route from here';
   };
+  // Tap ahead to walk: the splat under a short tap (phone) or under the reticle (desktop, mouse captured),
+  // if it's floor. A drag to look or walk isn't a tap.
+  let pressed = { x: 0, y: 0, at: 0 };
+  viewer.domElement.addEventListener('pointerdown', (event) => {
+    pressed = { x: event.clientX, y: event.clientY, at: performance.now() };
+  });
+  const isTap = (event: MouseEvent) =>
+    Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < TAP_SLOP_PX && performance.now() - pressed.at < TAP_MS;
+  const walkToTapped = (x: number, y: number) => {
+    if (!guard) return;
+    const hit = viewer.pickAt(x, y);
+    if (!hit) return;
+    const spot = toFloor(guard.nearestPosition(hit.x, hit.z));
+    const onFloor = Math.hypot(spot[0] - hit.x, spot[2] - hit.z) <= TAP_FLOOR_M && hit.y - spot[1] <= TAP_FLOOR_RISE_M;
+    if (onFloor) autoWalk(spot, 'the marked spot'); // walls, desk tops and the ceiling do nothing
+  };
+
   // Capture phase: a click on a pin opens its card instead of capturing the mouse for walking.
   viewer.domElement.addEventListener(
     'click',
@@ -154,7 +222,10 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
           );
       const poi = pins.at(ndc, viewer.camera);
       if (!poi) {
-        card.hide();
+        // With a card open, the first tap only closes it. Unlocked desktop clicks capture the mouse, as before.
+        if (card.open) card.hide();
+        else if (locked) walkToTapped(rect.width / 2, rect.height / 2);
+        else if (touch && isTap(event)) walkToTapped(event.clientX - rect.left, event.clientY - rect.top);
         return;
       }
       event.stopImmediatePropagation();
@@ -188,7 +259,29 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     const position = viewer.camera.position;
     position.sub(bob); // walk from where the body is, not the bobbing head
     const eyeY = position.y;
-    const delta = controls.desiredMove(dt);
+    let delta = controls.desiredMove(dt);
+    if (autoPath && controls.steering) autoPath = null;
+    if (autoPath) {
+      // Walk the route from where we actually are, so sliding along a wall doesn't add up.
+      const from = toFloor(position);
+      const ahead = walkAlong([from, ...autoPath.slice(1)], WALK_SPEED_MPS * Math.min(dt, 0.1));
+      delta = new THREE.Vector3(ahead[0][0] - from[0], 0, ahead[0][2] - from[2]);
+      const yaw = ahead.length > 1 ? yawTowards(ahead[0], ahead[1]) : yawTowards(from, ahead[0]);
+      const facing = new THREE.Euler().setFromQuaternion(viewer.camera.quaternion, 'YXZ').y;
+      const toGoal = yawTowards(from, ahead[ahead.length - 1]);
+      const looking = lookedAway > LOOK_TAKEOVER_RAD;
+      const away = (y: number | null) => y === null || yawGap(facing, y) > LOOK_AWAY_RAD;
+      if (looking && away(yaw) && away(toGoal)) {
+        autoPath = null; // turned away: the walker has something else in mind
+        delta.set(0, 0, 0);
+      } else if (!looking && yaw !== null) {
+        const euler = new THREE.Euler().setFromQuaternion(viewer.camera.quaternion, 'YXZ');
+        const turn = Math.atan2(Math.sin(yaw - euler.y), Math.cos(yaw - euler.y)); // the short way round
+        euler.y += turn * (1 - Math.exp(-dt / TURN_EASE_S));
+        viewer.camera.quaternion.setFromEuler(euler);
+      }
+      if (autoPath) autoPath = ahead.length > 1 ? ahead : null;
+    }
     if (delta.lengthSq() > 0) {
       const before = position.clone();
       position.copy(guard ? guard.tryMove(position, delta) : position.clone().add(delta));

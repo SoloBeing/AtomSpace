@@ -4,6 +4,8 @@ export interface PoiCard {
   /** Opens the card for `poi`; `detail` is a line under the name, such as the walking distance. */
   show(poi: Poi, detail: string): void;
   hide(): void;
+  /** Whether a POI's card is showing. */
+  readonly open: boolean;
 }
 
 /** The card a clicked pin opens: what it is, how far, and a button to get directions there. */
@@ -56,5 +58,8 @@ export function mountPoiCard(container: HTMLElement, onDirections: (poi: Poi) =>
       directions.focus({ preventScroll: true }); // Enter goes straight there
     },
     hide,
+    get open() {
+      return current !== null;
+    },
   };
 }

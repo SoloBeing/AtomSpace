@@ -1,4 +1,5 @@
 import type { FirstPersonControls } from './firstPerson';
+import type { WalkSounds } from './sounds';
 
 const JOYSTICK_RADIUS_PX = 45;
 const LOOK_SENSITIVITY = 0.004;
@@ -72,4 +73,46 @@ export function mountTouchControls(
   };
   domElement.addEventListener('pointerup', onFingerUp);
   domElement.addEventListener('pointercancel', onFingerUp);
+}
+
+/** Phones have no Space or M key: a jump button and a mute button above the minimap, on the look side. */
+export function mountTouchButtons(container: HTMLElement, controls: FirstPersonControls, sounds: WalkSounds): void {
+  const jump = document.createElement('button');
+  jump.className = 'touch-button touch-jump';
+  jump.textContent = '⤒';
+  jump.setAttribute('aria-label', 'Jump');
+  jump.addEventListener('click', () => controls.jump());
+
+  const mute = document.createElement('button');
+  mute.className = 'touch-button touch-mute';
+  const show = () => {
+    mute.textContent = sounds.muted ? '🔇' : '🔊';
+    mute.setAttribute('aria-pressed', String(sounds.muted));
+  };
+  mute.setAttribute('aria-label', 'Mute sounds');
+  mute.addEventListener('click', () => {
+    sounds.muted = !sounds.muted;
+    show();
+  });
+  show();
+  container.append(jump, mute);
+}
+
+/**
+ * Turning the phone sideways goes fullscreen, upright leaves it. Browsers only allow fullscreen from a tap,
+ * so it starts on the first tap after turning. iPhones have no page fullscreen: nothing happens there.
+ */
+export function mountLandscapeFullscreen(): void {
+  const root = document.documentElement;
+  if (!root.requestFullscreen) return;
+  const landscape = window.matchMedia('(orientation: landscape)');
+  const enter = () => {
+    if (landscape.matches && !document.fullscreenElement) root.requestFullscreen().catch(() => {});
+  };
+  // A touch's pointerup counts as the tap that allows it; pointerdown does not.
+  document.addEventListener('pointerup', enter, true);
+  landscape.addEventListener('change', () => {
+    if (landscape.matches) enter(); // refused without a tap, then the next pointerup does it
+    else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  });
 }

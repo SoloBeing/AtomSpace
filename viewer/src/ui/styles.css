@@ -378,6 +378,73 @@ body {
   display: none;
 }
 
+/* Narrow phones: the How to Play button (top right) would sit on the eyebrow, so the header starts below it. */
+@media (max-width: 600px) {
+  .worlds-eyebrow {
+    margin-top: 64px;
+  }
+}
+
+/* Phones on their side: too short to stack header, cards and dots, so the header takes the left column. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .worlds {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    grid-template-rows: 1fr auto;
+    align-items: stretch; /* the card box has no height of its own (container-type: size) */
+    justify-items: center;
+  }
+
+  .worlds-header {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+
+  .worlds-carousel {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .worlds-footer {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  /* Shrinks to a "?" square in the corner, clear of the card; the full text stays its accessible name. */
+  #app .splash-open {
+    top: 8px;
+    right: 8px;
+    width: 40px;
+    padding: 0;
+    font-size: 0;
+  }
+
+  #app .splash-open::before {
+    content: '?';
+    font-size: 1.1rem;
+  }
+
+  /* Up/down beside the card's left edge, stacked at its middle, so they don't cover cards scrolling by. */
+  #app .worlds-carousel button {
+    left: calc(50% - min(560px, 82vw, 95cqh) / 2 - 12px); /* same width as --card-w */
+    transform: translateX(-100%);
+  }
+
+  #app .worlds-carousel button:active {
+    transform: translate(-100%, 2px);
+  }
+
+  #app .worlds-carousel button:first-child {
+    top: calc(50% - 52px);
+  }
+
+  #app .worlds-carousel button:last-child {
+    top: calc(50% + 8px);
+    bottom: auto;
+  }
+}
+
 .world-card {
   position: relative;
   flex: none;
@@ -880,8 +947,8 @@ body {
 
 .touch-stick {
   position: absolute;
-  bottom: 24px;
-  left: 24px;
+  bottom: 16px;
+  left: 16px;
   display: grid;
   place-items: center;
   width: 120px;
@@ -897,6 +964,40 @@ body {
   height: 48px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.6);
+}
+
+/* Stacked above the touch minimap (bottom right, 120 px), centred on it. */
+.touch-button {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+  background: rgba(17, 17, 17, 0.5);
+  color: #fff;
+  touch-action: manipulation; /* no double-tap zoom */
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touch-button:active {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.touch-jump {
+  bottom: 148px;
+  right: 44px;
+  width: 64px;
+  height: 64px;
+  font-size: 30px;
+}
+
+.touch-mute {
+  bottom: 224px;
+  right: 54px;
+  width: 44px;
+  height: 44px;
+  font-size: 20px;
 }
 
 .route-status {
@@ -1148,12 +1249,171 @@ body {
   border-radius: 50%;
   background: rgba(17, 17, 17, 0.75);
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
-  pointer-events: none; /* drags here still steer the camera */
+  cursor: pointer; /* opens the whole-room map */
+}
+
+/* The map card is centred in this area; on phones it keeps clear of the bottom corners (joystick, minimap). */
+.map-card-area {
+  position: absolute;
+  inset: 16px;
+  display: grid;
+  place-items: center;
+  pointer-events: none; /* only the card itself takes taps: walking and looking go on around it */
+}
+
+.map-card-area[hidden] {
+  display: none;
+}
+
+.map-card-area.touch {
+  inset: 16px 16px 152px;
+}
+
+@media (orientation: landscape) {
+  .map-card-area.touch {
+    inset: 8px 152px;
+  }
+}
+
+.map-card {
+  position: relative;
+  padding: 12px 16px 14px;
+  border: 3px solid #000;
+  background: #2b2a29;
+  box-shadow:
+    inset 3px 3px 0 var(--mc-stone),
+    inset -3px -3px 0 #1a1918,
+    0 10px 0 rgba(0, 0, 0, 0.55);
+  color: #e6e6e6;
+  font-family: var(--mc-font);
+  pointer-events: auto;
+}
+
+.map-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.map-card h2 {
+  margin: 0;
+  color: #ffff55;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-shadow: 2px 2px 0 #3f3f15;
+}
+
+.map-card-frame {
+  padding: 4px;
+  border: 2px solid #000;
+  background: #141312;
+  box-shadow: inset 2px 2px 0 #0b0a0a, inset -2px -2px 0 #3a3836;
+}
+
+.map-card canvas {
+  display: block;
+  cursor: crosshair;
+  touch-action: none; /* pinches and drags move the map, not the page */
+}
+
+.map-card-tools {
+  display: flex;
+  gap: 6px;
+}
+
+.map-card-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+  color: #bdbdbd;
+}
+
+.map-card-legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border: 1px solid #000;
+}
+
+.map-card-hint {
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+}
+
+.map-card-tools button {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 2px solid #000;
+  background: var(--mc-stone);
+  box-shadow: inset 2px 2px 0 var(--mc-stone-hi), inset -2px -2px 0 var(--mc-stone-lo);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.map-card-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.map-card-actions[hidden] {
+  display: none;
+}
+
+.map-card-actions button {
+  flex: 1;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 2px solid #000;
+  background: var(--mc-green);
+  box-shadow:
+    inset 2px 2px 0 var(--mc-green-hi),
+    inset -2px -2px 0 var(--mc-green-lo),
+    0 4px 0 rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-shadow: 2px 2px 0 #1b3d0f;
+  cursor: pointer;
+}
+
+.map-card-actions .teleport {
+  background: #2d5f8a;
+  box-shadow:
+    inset 2px 2px 0 #6fa6d6,
+    inset -2px -2px 0 #1a3a57,
+    0 4px 0 rgba(0, 0, 0, 0.55);
+  text-shadow: 2px 2px 0 #14304a;
+}
+
+.map-card-actions button:active {
+  transform: translateY(2px);
+}
+
+.map-card button:focus-visible {
+  outline: 3px solid #ffff55;
+  outline-offset: 2px;
 }
 
 #app .minimap.touch {
   left: auto;
   right: 16px; /* the walk joystick has the bottom left */
+  width: 120px; /* half a phone's width at 180; the canvas just draws scaled down */
+  height: 120px;
 }
 
 @media (prefers-reduced-motion: reduce) {

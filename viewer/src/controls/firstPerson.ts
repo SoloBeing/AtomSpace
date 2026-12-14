@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { isTouchDevice } from './touch';
 
-const WALK_SPEED_MPS = 1.4;
+export const WALK_SPEED_MPS = 1.4;
 
 const SPRINT_MULTIPLIER = 2.5;
 const BACKWARD_FACTOR = 0.6; // people step back and sideways slower than they walk forwards
@@ -31,6 +31,8 @@ export class FirstPersonControls {
   onStep?: () => void;
   onJump?: () => void;
   onLand?: () => void;
+  /** The user turned the view (mouse or touch drag), by these angles in radians. */
+  onLook?: (yaw: number, pitch: number) => void;
 
   private readonly onClick = () => {
     // Phones have no pointer lock, and on iPhones the method doesn't exist at all.
@@ -74,6 +76,12 @@ export class FirstPersonControls {
     this.euler.y -= yaw;
     this.euler.x = THREE.MathUtils.clamp(this.euler.x - pitch, -MAX_PITCH, MAX_PITCH);
     this.camera.quaternion.setFromEuler(this.euler);
+    this.onLook?.(yaw, pitch);
+  }
+
+  /** Whether a walk key or the touch stick is held: the user is steering. */
+  get steering(): boolean {
+    return ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some((key) => this.keys.has(key)) || this.stick.lengthSq() > 0;
   }
 
   /** Touch stick position, each axis -1 to 1. Partway walks slower, unlike a key. */

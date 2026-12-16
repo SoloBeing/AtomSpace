@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AtomSpace AR test</title>
+    <style>
+      body { margin: 0; font: 16px system-ui, sans-serif; background: #111; color: #eee; }
+      #setup { padding: 16px; display: grid; gap: 12px; }
+      select, button { font-size: 18px; padding: 10px; }
+      #overlay { position: fixed; inset: auto 0 0 0; padding: 12px; display: none; gap: 8px; flex-direction: column; }
+      #overlay button { background: #2a7; color: #fff; border: 0; border-radius: 8px; }
+      #info { background: rgba(0,0,0,.7); padding: 12px; border-radius: 8px; font-size: 20px; text-align: center; white-space: pre-line; }
+      #arrow { display: none; align-self: center; font-size: 72px; line-height: 1; color: #5cf082; text-shadow: 0 0 8px #000; }
+    </style>
+  </head>
+  <body>
+    <div id="setup">
+      <b>AtomSpace AR directions</b>
+      <label>Where do you want to go?<br /><select id="dest"></select></label>
+      <label>First line-up spot<br /><select id="start"></select></label>
+      <label>Second line-up spot (the further from the first, the better)<br /><select id="second"></select></label>
+      <button id="go">Start AR</button>
+      <div id="status">Loading…</div>
+    </div>
+    <div id="overlay">
+      <div id="arrow" aria-hidden="true">⬆</div>
+      <div id="info" role="status"></div>
+      <button id="here">I'm here</button>
+    </div>
+    <script type="module" src="/ar-test.ts"></script>
+  </body>
+</html>

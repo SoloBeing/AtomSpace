@@ -17,7 +17,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     print(f"Profile: {profile.name}")
     ingest.run(Path(args.video), paths, profile.max_keyframes)
     reconstruct.run(paths)
-    splat.run(paths, profile)
+    splat.run(paths, profile, args.skip_bad_views)
     if metric_factor(paths) is not None:
         navmesh.run(paths)
     else:
@@ -37,7 +37,7 @@ def cmd_reconstruct(args: argparse.Namespace) -> None:
 
 
 def cmd_splat(args: argparse.Namespace) -> None:
-    splat.run(_paths(args), resolve_profile(args.profile))
+    splat.run(_paths(args), resolve_profile(args.profile), args.skip_bad_views)
 
 
 def cmd_scale(args: argparse.Namespace) -> None:
@@ -70,10 +70,13 @@ def main(argv: list[str] | None = None) -> None:
         p.set_defaults(fn=fn)
         return p
 
-    add("run", cmd_run, "full pipeline: ingest -> reconstruct -> splat -> navmesh -> bundle", video=True)
+    skip_help = "train without the views bundle adjustment couldn't hold or moved far more than the rest"
+    p = add("run", cmd_run, "full pipeline: ingest -> reconstruct -> splat -> navmesh -> bundle", video=True)
+    p.add_argument("--skip-bad-views", action="store_true", help=skip_help)
     add("ingest", cmd_ingest, "slice frames, drop blurry/duplicate ones", video=True)
     add("reconstruct", cmd_reconstruct, "camera poses + dense points (GPU)")
-    add("splat", cmd_splat, "train 3D Gaussian splat (GPU)")
+    p = add("splat", cmd_splat, "train 3D Gaussian splat (GPU)")
+    p.add_argument("--skip-bad-views", action="store_true", help=skip_help)
     p = add("scale", cmd_scale, "set metric scale from two points and their real distance")
     p.add_argument("--a", nargs=3, type=float, required=True, metavar=("X", "Y", "Z"), help="point A, recon space")
     p.add_argument("--b", nargs=3, type=float, required=True, metavar=("X", "Y", "Z"), help="point B, recon space")

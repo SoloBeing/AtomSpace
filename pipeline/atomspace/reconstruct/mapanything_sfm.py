@@ -45,10 +45,10 @@ def reconstruct(frames: list[Path], work_dir: Path) -> Reconstruction:
     shutil.rmtree(work_dir, ignore_errors=True)
     work_dir.mkdir(parents=True)
     try:
-        c2w, K = bundle_adjust(frames[0].parent, names, c2w, K, (W, H), work_dir)
+        c2w, K, points_seen, shift = bundle_adjust(frames[0].parent, names, c2w, K, (W, H), work_dir)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
-    return Reconstruction(names, K, c2w, points, colors)
+    return Reconstruction(names, K, c2w, points, colors, ba_points=points_seen, ba_shift=shift)
 
 
 def infer(frames: list[Path]):
@@ -122,7 +122,7 @@ def to_frame_pixels(K: np.ndarray, model_hw: tuple[int, int], frame_size: tuple[
 
 
 def bundle_adjust(frames_dir: Path, names: list[str], c2w: np.ndarray, K: np.ndarray,
-                  frame_size: tuple[int, int], work_dir: Path) -> tuple[np.ndarray, np.ndarray]:
+                  frame_size: tuple[int, int], work_dir: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """SIFT + exhaustive matching, then triangulation with MapAnything's poses held fixed, so matches
     that disagree with them (repeated desks) fail to triangulate, which is what broke plain COLMAP.
     Then BA of poses and ONE shared focal (one phone video = one lens), robust loss, loose to tight.
@@ -190,7 +190,10 @@ def bundle_adjust(frames_dir: Path, names: list[str], c2w: np.ndarray, K: np.nda
     print(f"BA: focal {fx:.1f}/{fy:.1f} px, {held.sum()}/{len(names)} views held (min {obs.min()} points), "
           f"camera shift median {np.median(moved):.3f} max {moved.max():.3f}, frame scale {s:.3f}", flush=True)
     K_out = np.array([[fx, 0, W / 2], [0, fy, H / 2], [0, 0, 1]])
-    return out, np.repeat(K_out[None], len(names), axis=0)
+    # Per view, for the splat to judge: triangulated points, and how far BA moved it (NaN: not held).
+    shift = np.full(len(names), np.nan)
+    shift[held] = moved
+    return out, np.repeat(K_out[None], len(names), axis=0), obs, shift
 
 
 def similarity(src: np.ndarray, dst: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:

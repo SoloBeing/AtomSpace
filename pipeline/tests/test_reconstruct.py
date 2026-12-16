@@ -62,6 +62,7 @@ def test_write_reconstruction(tmp_path):
     np.testing.assert_allclose(m[:3, 3], [1, 2, 3])
     np.testing.assert_allclose(m[:3, :3], np.diag([1, -1, -1]))  # OpenGL camera axes
     assert t["ply_file_path"] == "dense_points.ply"
+    assert "ba_shift" not in frame  # no bundle adjustment (a sensor track): nothing recorded
 
     data = paths.dense_points.read_bytes()
     header, body = data.split(b"end_header\n")
@@ -78,3 +79,18 @@ def test_write_reconstruction(tmp_path):
     assert not paths.navmesh.exists()
     assert not paths.pois.exists()
     assert "hand-made" in paths.pois.with_name("pois.old.json").read_text()
+
+
+def test_bundle_adjustment_record_per_view(tmp_path):
+    paths = ScenePaths(tmp_path / "scene")
+    paths.frames.mkdir(parents=True)
+    for name in ("00001.jpg", "00002.jpg"):
+        Image.new("RGB", (64, 36)).save(paths.frames / name)
+    K = np.repeat(np.array([[50.0, 0, 32], [0, 50.0, 18], [0, 0, 1]])[None], 2, axis=0)
+    recon = Reconstruction(["00001.jpg", "00002.jpg"], K, np.repeat(np.eye(4)[None], 2, axis=0),
+                           np.zeros((1, 3), np.float32), np.zeros((1, 3), np.uint8),
+                           ba_points=np.array([120, 3]), ba_shift=np.array([0.25, np.nan]))
+    write_reconstruction(recon, paths)
+    held, lost = json.loads(paths.transforms.read_text())["frames"]
+    assert (held["ba_points"], held["ba_shift"]) == (120, 0.25)
+    assert (lost["ba_points"], lost["ba_shift"]) == (3, None)  # not held: kept MapAnything's pose

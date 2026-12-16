@@ -5,7 +5,7 @@ from PIL import Image
 from atomspace.config import ScenePaths
 from atomspace.reconstruct.export import Reconstruction, write_reconstruction
 from atomspace.splat.compress import SH_C0, SPLAT_DTYPE, ply_to_splat
-from atomspace.splat.train import initial_gaussians, load_cameras, write_gaussians_ply
+from atomspace.splat.train import initial_gaussians, load_cameras, trusted_frames, write_gaussians_ply
 
 
 def _gaussians(**overrides):
@@ -120,3 +120,18 @@ def test_separable_ssim_matches_the_full_11x11_window():
 
     assert torch.allclose(_ssim(a, b), full, rtol=0, atol=1e-12)
     assert _ssim(a, a).item() == pytest.approx(1.0)
+
+
+def test_bad_views_are_skipped_only_when_bundle_adjustment_recorded_them():
+    frame = lambda name, shift: {"file_path": f"../frames/{name}", "ba_points": 50, "ba_shift": shift}
+    frames = [frame(f"{i:05d}.jpg", 0.3) for i in range(6)] + [frame("lost.jpg", None), frame("thrown.jpg", 26.0)]
+    kept = [f["file_path"] for f in trusted_frames(frames)]
+    assert len(kept) == 6 and not any("lost" in k or "thrown" in k for k in kept)
+    old = [{"file_path": "../frames/a.jpg"}, {"file_path": "../frames/b.jpg"}]
+    assert trusted_frames(old) == old  # no BA record: nothing to judge by
+
+
+def test_too_few_trusted_views_is_an_error():
+    frames = [{"file_path": "../frames/a.jpg", "ba_points": 0, "ba_shift": None}] * 5
+    with pytest.raises(RuntimeError, match="reconstruction failed"):
+        trusted_frames(frames)

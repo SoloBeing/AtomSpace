@@ -21,6 +21,9 @@ INITIAL_OPACITY = 0.1
 INIT_SHARE = 0.5  # of the Gaussian budget; the rest is left for densification to spend on detail
 SAVE_EVERY = 5000
 LOG_EVERY = 500
+# --skip-bad-views: a view BA didn't hold keeps MapAnything's pose, which can be far off; a view BA moved far more
+# than the rest was likely pulled by wrong matches. Good 400-view runs moved at most ~2.4x the median.
+MAX_SHIFT_OVER_MEDIAN = 4.0
 
 
 @dataclass
@@ -30,10 +33,29 @@ class Camera:
     cam_to_world: np.ndarray  # (4, 4), OpenCV camera convention
 
 
-def load_cameras(frames_dir: Path, transforms: Path, downscale: int) -> list[Camera]:
+def trusted_frames(frames: list[dict]) -> list[dict]:
+    """The frames whose pose bundle adjustment vouched for: held (ba_shift set) and not moved far more than the
+    others. Frames from before BA recorded this, or from a sensor track, are all kept."""
+    if not all("ba_shift" in f for f in frames):
+        print("Splat: this reconstruction has no BA record per view; training on all of them.")
+        return frames
+    shifts = np.array([f["ba_shift"] for f in frames if f["ba_shift"] is not None])
+    limit = MAX_SHIFT_OVER_MEDIAN * np.median(shifts) if len(shifts) else 0.0
+    kept = [f for f in frames if f["ba_shift"] is not None and f["ba_shift"] <= limit]
+    dropped = [Path(f["file_path"]).name for f in frames if f not in kept]
+    if len(kept) < 3:
+        raise RuntimeError(f"Only {len(kept)} of {len(frames)} views have a pose BA vouched for; the reconstruction failed.")
+    if dropped:
+        print(f"Splat: skipping {len(dropped)} of {len(frames)} views BA didn't hold or moved over "
+              f"{limit:.2f}: {' '.join(dropped)}")
+    return kept
+
+
+def load_cameras(frames_dir: Path, transforms: Path, downscale: int, skip_bad_views: bool = False) -> list[Camera]:
     """Reads transforms.json, whose matrices are in OpenGL axes, and the matching frames."""
     cameras = []
-    for frame in json.loads(transforms.read_text())["frames"]:
+    frames = json.loads(transforms.read_text())["frames"]
+    for frame in trusted_frames(frames) if skip_bad_views else frames:
         path = frames_dir / Path(frame["file_path"]).name
         bgr = cv2.imread(str(path))
         if bgr is None:
@@ -95,7 +117,8 @@ def write_gaussians_ply(path: Path, gaussians: dict[str, np.ndarray]) -> None:
     os.replace(partial, path)
 
 
-def train(frames_dir: Path, transforms: Path, init_points: Path, out_ply: Path, profile: Profile) -> None:
+def train(frames_dir: Path, transforms: Path, init_points: Path, out_ply: Path, profile: Profile,
+          skip_bad_views: bool = False) -> None:
     """Trains 3D Gaussians with gsplat, seeded from the reconstruction's dense points.
 
     Memory limits from the profile: images downscaled by `splat_downscale`, densification
@@ -139,7 +162,7 @@ def train(frames_dir: Path, transforms: Path, init_points: Path, out_ply: Path, 
                 reset_opa(params=params, optimizers=optimizers, state=state, value=self.prune_opa * 2.0)
 
     device = "cuda"
-    cameras = load_cameras(frames_dir, transforms, profile.splat_downscale)
+    cameras = load_cameras(frames_dir, transforms, profile.splat_downscale, skip_bad_views)
     points, colors = read_ply(init_points)
     start = initial_gaussians(points, colors, int(profile.splat_max_gaussians * INIT_SHARE))
 

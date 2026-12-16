@@ -19,6 +19,9 @@ class Reconstruction:
     cam_to_world: np.ndarray  # (N, 4, 4), OpenCV camera convention, recon space
     points: np.ndarray  # (M, 3) float32, recon space
     colors: np.ndarray  # (M, 3) uint8
+    # From bundle adjustment, when it ran: points each view triangulated, and how far BA moved it (NaN: not held).
+    ba_points: np.ndarray | None = None
+    ba_shift: np.ndarray | None = None
 
 
 def write_reconstruction(recon: Reconstruction, paths: ScenePaths) -> None:
@@ -28,7 +31,7 @@ def write_reconstruction(recon: Reconstruction, paths: ScenePaths) -> None:
     """
     paths.recon.mkdir(parents=True, exist_ok=True)
     frames = []
-    for name, K, c2w in zip(recon.image_names, recon.intrinsics, recon.cam_to_world):
+    for i, (name, K, c2w) in enumerate(zip(recon.image_names, recon.intrinsics, recon.cam_to_world)):
         w, h = ImageOps.exif_transpose(Image.open(paths.frames / name)).size
         frames.append({
             "file_path": f"../{paths.frames.name}/{name}",
@@ -40,6 +43,9 @@ def write_reconstruction(recon: Reconstruction, paths: ScenePaths) -> None:
             "w": w,
             "h": h,
         })
+        if recon.ba_points is not None:
+            shift = float(recon.ba_shift[i])
+            frames[-1].update(ba_points=int(recon.ba_points[i]), ba_shift=None if np.isnan(shift) else shift)
     paths.transforms.write_text(json.dumps(
         {"camera_model": "OPENCV", "ply_file_path": paths.dense_points.name, "frames": frames}, indent=2
     ))

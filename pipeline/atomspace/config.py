@@ -56,6 +56,7 @@ class NavmeshConfig:
     min_blocked_points: int = 4
     floor_gap_fill_m: float = 0.15
     walked_radius_m: float = 0.3
+    max_walk_step_m: float = 2.0  # longer keyframe gaps are treated as pose glitches, not walked; raise it for sparse keyframes
 
 
 @dataclass(frozen=True)

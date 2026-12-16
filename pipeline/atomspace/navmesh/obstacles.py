@@ -9,7 +9,6 @@ from scipy.sparse.csgraph import connected_components
 from ..config import NavmeshConfig
 
 MAX_GRID_SIDE = 4000  # 200 m at the default cell size; beyond this the scale is almost certainly wrong
-MAX_WALK_STEP_M = 2.0  # clite-ma400 keyframes 171->172 are 1.7 m apart across a real aisle
 FLOOR_WINDOW_M = 0.05  # MapAnything's floor is a few cm thick
 MIN_FLOOR_POINTS = 1  # one point within ankle height was enough for a flat floor before; keep it
 KEY_SPAN_M = 1000.0  # sort key spacing per cell, far above any height range
@@ -69,7 +68,7 @@ def occupancy_grid(points_world: np.ndarray, cfg: NavmeshConfig, walked_xz: np.n
         for i, (col, row) in enumerate(pixels):
             cv2.circle(walked, (int(col), int(row)), r, 1, -1)
             # They walked between keyframes too; a longer jump is a pose glitch, not a path.
-            if i and steps[i - 1] < MAX_WALK_STEP_M:
+            if i and steps[i - 1] < cfg.max_walk_step_m:
                 cv2.line(walked, (int(pixels[i - 1][0]), int(pixels[i - 1][1])), (int(col), int(row)), 1, 2 * r + 1)
         observed |= walked.astype(bool)
         blocked &= ~walked.astype(bool)
@@ -137,7 +136,7 @@ def tiered_grid(
         for i, (col, row) in enumerate(pixels):
             cv2.circle(canvas, (int(col), int(row)), r, 1, -1)
             # They walked between keyframes too; a longer jump is a pose glitch, not a path.
-            if i and steps[i - 1] < MAX_WALK_STEP_M:
+            if i and steps[i - 1] < cfg.max_walk_step_m:
                 cv2.line(canvas, (int(pixels[i - 1][0]), int(pixels[i - 1][1])), (int(col), int(row)), 1, 2 * r + 1)
         walked = canvas.astype(bool)
         observed |= walked

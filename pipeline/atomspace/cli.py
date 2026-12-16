@@ -2,7 +2,7 @@ import argparse
 from pathlib import Path
 
 from . import bundle, ingest, navmesh, reconstruct, splat
-from .config import PROFILES, ScenePaths
+from .config import PROFILES, NavmeshConfig, ScenePaths
 from .gpu import resolve_profile
 from .reconstruct.scale import ScaleReference, metric_factor, save_reference
 
@@ -48,7 +48,8 @@ def cmd_scale(args: argparse.Namespace) -> None:
 
 
 def cmd_navmesh(args: argparse.Namespace) -> None:
-    navmesh.run(_paths(args), floors=args.floors)
+    cfg = NavmeshConfig() if args.max_walk_step is None else NavmeshConfig(max_walk_step_m=args.max_walk_step)
+    navmesh.run(_paths(args), cfg, floors=args.floors)
 
 
 def cmd_bundle(args: argparse.Namespace) -> None:
@@ -78,6 +79,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--b", nargs=3, type=float, required=True, metavar=("X", "Y", "Z"), help="point B, recon space")
     p.add_argument("--distance", type=float, required=True, help="real distance between A and B in meters")
     p = add("navmesh", cmd_navmesh, "carve walkable navmesh (needs metric scale)")
+    p.add_argument("--max-walk-step", type=float, metavar="M",
+                   help="treat camera gaps up to M meters as walked (default 2.0; sparse keyframes need more)")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--flat", dest="floors", action="store_const", const="flat", help="one flat floor (skip detection)")
     mode.add_argument("--multi-level", dest="floors", action="store_const", const="multi",

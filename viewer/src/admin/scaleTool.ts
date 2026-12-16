@@ -3,6 +3,17 @@ import type { SceneBundle } from '../scene/loader';
 import type { SplatViewer } from '../scene/splatRenderer';
 import { adminPanel } from './panel';
 
+/** A ball on a picked point, drawn over the splat so it shows through surfaces. Hidden until placed. */
+export function pickMarker(color: number) {
+  const marker = new THREE.Mesh(
+    new THREE.SphereGeometry(0.04),
+    new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false, depthWrite: false }),
+  );
+  marker.visible = false;
+  marker.renderOrder = 999;
+  return marker;
+}
+
 /**
  * Admin: click two points on the splat, type their real distance in meters.
  * Converts the clicks back to recon space (inverse of world_from_recon) and produces
@@ -14,19 +25,14 @@ export function mountScaleTool(viewer: SplatViewer, bundle: SceneBundle): void {
 
   // Markers, joining line and a length label, all drawn in world space (metres once scaled).
   const world: { a: THREE.Vector3 | null; b: THREE.Vector3 | null } = { a: null, b: null };
-  const markers = {
-    a: new THREE.Mesh(new THREE.SphereGeometry(0.04), new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, depthTest: false, depthWrite: false })),
-    b: new THREE.Mesh(new THREE.SphereGeometry(0.04), new THREE.MeshBasicMaterial({ color: 0x0a84ff, transparent: true, depthTest: false, depthWrite: false })),
-  };
+  const markers = { a: pickMarker(0xff3b30), b: pickMarker(0x0a84ff) };
   const line = new THREE.Line(
     new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
     new THREE.LineBasicMaterial({ color: 0xffd60a, transparent: true, depthTest: false, depthWrite: false }),
   );
-  for (const o of [markers.a, markers.b, line]) {
-    o.visible = false;
-    o.renderOrder = 999;
-    viewer.scene.add(o);
-  }
+  line.visible = false;
+  line.renderOrder = 999;
+  viewer.scene.add(markers.a, markers.b, line);
   const measured = document.createElement('div');
   measured.style.cssText =
     'position:fixed;display:none;transform:translate(-50%,-50%);padding:2px 6px;border-radius:4px;' +
@@ -68,9 +74,11 @@ export function mountScaleTool(viewer: SplatViewer, bundle: SceneBundle): void {
   distance.step = '0.01';
   distance.placeholder = 'Real distance (m)';
   distance.setAttribute('aria-label', 'Real distance in meters');
+  const reset = document.createElement('button');
+  reset.textContent = 'Reset points';
   const output = document.createElement('code');
   output.className = 'command';
-  panel.append(pickA, pickB, distance, output);
+  panel.append(pickA, pickB, distance, reset, output);
 
   const coords = (p: THREE.Vector3) => p.toArray().map((n) => n.toFixed(4)).join(' ');
 
@@ -96,5 +104,13 @@ export function mountScaleTool(viewer: SplatViewer, bundle: SceneBundle): void {
   pickA.addEventListener('click', () => void pick('a', pickA));
   pickB.addEventListener('click', () => void pick('b', pickB));
   distance.addEventListener('input', refresh);
+  reset.addEventListener('click', () => {
+    world.a = world.b = points.a = points.b = null;
+    distance.value = '';
+    pickA.textContent = 'Pick point A';
+    pickB.textContent = 'Pick point B';
+    showPoints();
+    refresh();
+  });
   refresh();
 }

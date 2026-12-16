@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { Poi, SceneBundle, Vec3 } from '../scene/loader';
 import type { SplatViewer } from '../scene/splatRenderer';
 import { adminNote, adminPanel } from './panel';
+import { pickMarker } from './scaleTool';
 
 const vec3 = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
 
@@ -35,7 +36,12 @@ export function mountPoiEditor(viewer: SplatViewer, bundle: SceneBundle, onChang
   let pois = bundle.pois;
   let placed: THREE.Vector3 | null = null;
 
+  const marker = pickMarker(0x5cf082); // the point waiting to be saved
+  viewer.scene.add(marker);
+
   const place = document.createElement('button');
+  const unplace = document.createElement('button');
+  unplace.textContent = 'Remove point';
   const name = document.createElement('input');
   name.placeholder = 'Name';
   const aliases = document.createElement('input');
@@ -51,7 +57,7 @@ export function mountPoiEditor(viewer: SplatViewer, bundle: SceneBundle, onChang
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
   const list = document.createElement('ul');
-  panel.append(place, name, aliases, category, portalScene, portalArrive, save, status, list);
+  panel.append(place, unplace, name, aliases, category, portalScene, portalArrive, save, status, list);
 
   const persist = async (next: Poi[], done: string): Promise<boolean> => {
     try {
@@ -86,6 +92,9 @@ export function mountPoiEditor(viewer: SplatViewer, bundle: SceneBundle, onChang
   };
 
   const refreshPlace = () => {
+    marker.visible = !!placed;
+    unplace.hidden = !placed;
+    if (placed) marker.position.copy(placed);
     place.textContent = placed ? 'Point placed, click to move it' : 'Place a point';
   };
 
@@ -94,6 +103,12 @@ export function mountPoiEditor(viewer: SplatViewer, bundle: SceneBundle, onChang
     const hit = await viewer.pickNextClick();
     if (hit) placed = hit;
     status.textContent = hit ? '' : 'That click missed the scene, try again.';
+    refreshPlace();
+  });
+
+  unplace.addEventListener('click', () => {
+    placed = null;
+    status.textContent = '';
     refreshPlace();
   });
 

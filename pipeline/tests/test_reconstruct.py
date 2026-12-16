@@ -7,7 +7,7 @@ from PIL import Image
 from atomspace.config import ScenePaths
 from atomspace.reconstruct import mapanything_sfm
 from atomspace.reconstruct.export import Reconstruction, read_ply, write_reconstruction
-from atomspace.reconstruct.mapanything_sfm import similarity, to_frame_pixels
+from atomspace.reconstruct.mapanything_sfm import align_to_mapanything, similarity, to_frame_pixels
 
 
 def test_intrinsics_map_back_to_keyframe_pixels():
@@ -94,3 +94,35 @@ def test_bundle_adjustment_record_per_view(tmp_path):
     held, lost = json.loads(paths.transforms.read_text())["frames"]
     assert (held["ba_points"], held["ba_shift"]) == (120, 0.25)
     assert (lost["ba_points"], lost["ba_shift"]) == (3, None)  # not held: kept MapAnything's pose
+
+
+def _ba_frame(ma, s=0.4, seed=0):
+    """MapAnything centres as BA would report them: its own scale, rotation and shift, plus a little noise."""
+    rng = np.random.default_rng(seed)
+    R, _ = np.linalg.qr(rng.normal(size=(3, 3)))
+    R *= np.sign(np.linalg.det(R))
+    return (ma - 2.0) @ R / s + rng.normal(scale=0.01, size=ma.shape)
+
+
+def test_alignment_of_a_clean_run_is_the_plain_fit():
+    ma = np.random.default_rng(1).uniform(-5, 5, (60, 3))
+    ba = _ba_frame(ma)
+    s, R, t, inlier = align_to_mapanything(ba, ma)
+    assert inlier.all()
+    np.testing.assert_allclose((s, *R.ravel(), *t), (lambda r: (r[0], *r[1].ravel(), *r[2]))(similarity(ba, ma)))
+
+
+def test_alignment_ignores_cameras_ba_threw_far_off():
+    ma = np.random.default_rng(2).uniform(-5, 5, (60, 3))
+    ba = _ba_frame(ma)
+    ba[:3] *= 200  # thrown: far out in BA's frame
+    s, R, t, inlier = align_to_mapanything(ba, ma)
+    assert not inlier[:3].any() and inlier[3:].all()
+    assert np.allclose(s * ba[3:] @ R.T + t, ma[3:], atol=0.1)
+
+
+def test_alignment_refuses_collapsed_cameras():
+    rng = np.random.default_rng(3)
+    ma = rng.uniform(-5, 5, (60, 3))
+    ba = np.vstack([rng.normal(scale=1e-4, size=(55, 3)), rng.uniform(-5, 5, (5, 3))])  # most on one point
+    assert align_to_mapanything(ba, ma) is None

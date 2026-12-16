@@ -180,7 +180,14 @@ def bundle_adjust(frames_dir: Path, names: list[str], c2w: np.ndarray, K: np.nda
 
     # BA's frame drifts (shift, rotation, scale). Map it back with the similarity that best fits the
     # views BA held; views it didn't hold never moved, so they keep MapAnything's pose as it was.
-    s, R, t_ = similarity(ba_c2w[held, :3, 3], c2w[held, :3, 3])
+    aligned = align_to_mapanything(ba_c2w[held, :3, 3], c2w[held, :3, 3])
+    if aligned is None:
+        print("BA: WARNING: bundle adjustment collapsed most cameras together; keeping MapAnything's poses.", flush=True)
+        return c2w, K, obs, np.zeros(len(names))  # nothing moved: every view keeps MapAnything's pose
+    s, R, t_, inlier = aligned
+    if not inlier.all():
+        print(f"BA: {(~inlier).sum()} held views BA threw far from the rest keep MapAnything's pose", flush=True)
+        held[np.flatnonzero(held)[~inlier]] = False
     out = c2w.copy()
     out[held, :3, :3] = R @ ba_c2w[held, :3, :3]
     out[held, :3, 3] = s * ba_c2w[held, :3, 3] @ R.T + t_
@@ -194,6 +201,33 @@ def bundle_adjust(frames_dir: Path, names: list[str], c2w: np.ndarray, K: np.nda
     shift = np.full(len(names), np.nan)
     shift[held] = moved
     return out, np.repeat(K_out[None], len(names), axis=0), obs, shift
+
+
+# A view BA moved this many times further than the median, after alignment, was thrown by wrong matches.
+# Good runs' largest shift was ~2.2x the median, so they align exactly as before.
+OUTLIER_OVER_MEDIAN = 5.0
+# Aligned cameras spread less than this share of MapAnything's spread: BA collapsed them (12-16, L4: 178 of
+# 200 cameras on one point, "frame scale 0.000").
+MIN_SPREAD_RATIO = 0.5
+
+
+def align_to_mapanything(ba: np.ndarray, ma: np.ndarray):
+    """Similarity taking BA's camera centres onto MapAnything's, ignoring views BA threw far off.
+    Returns (s, R, t, inlier mask), or None when the aligned cameras have collapsed together."""
+    # Thrown cameras also sit far out in BA's own frame; leave them out of the first fit, or it is ruined.
+    spread = lambda p: np.linalg.norm(p - np.median(p, axis=0), axis=1)
+    inlier = spread(ba) <= OUTLIER_OVER_MEDIAN * max(np.median(spread(ba)), 1e-9)
+    for _ in range(3):
+        s, R, t = similarity(ba[inlier], ma[inlier])
+        residual = np.linalg.norm(s * ba @ R.T + t - ma, axis=1)
+        limit = OUTLIER_OVER_MEDIAN * max(np.median(residual[inlier]), 1e-9)
+        keep = residual <= limit
+        if (keep == inlier).all() or keep.sum() < 3:
+            break
+        inlier = keep
+    if np.median(spread(s * ba[inlier] @ R.T + t)) < MIN_SPREAD_RATIO * np.median(spread(ma[inlier])):
+        return None
+    return s, R, t, inlier
 
 
 def similarity(src: np.ndarray, dst: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:

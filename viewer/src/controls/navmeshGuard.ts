@@ -2,7 +2,16 @@ import * as THREE from 'three';
 import type { FloorHeights } from '../nav/floorHeights';
 import type { Navmesh, Vec3 } from '../scene/loader';
 
-export const EYE_HEIGHT_M = 1.2;
+const DEFAULT_EYE_HEIGHT_M = 1.2;
+// shortcut: per-room eye heights live here, not in the bundle (the Passage files must stay as packaged); move to manifest.json if more rooms need one.
+const EYE_HEIGHT_BY_SCENE: Record<string, number> = { 'passage2fix-ma400': 1.5 };
+
+/** Standing eye height above the floor; set once per room by setEyeHeightFor before anything moves. */
+export let EYE_HEIGHT_M = DEFAULT_EYE_HEIGHT_M;
+
+export function setEyeHeightFor(scene: string): void {
+  EYE_HEIGHT_M = EYE_HEIGHT_BY_SCENE[scene] ?? DEFAULT_EYE_HEIGHT_M;
+}
 
 /** The floor point under an eye-height camera position: routes and the navmesh work on the floor. */
 export const toFloor = (eye: THREE.Vector3): Vec3 => [eye.x, eye.y - EYE_HEIGHT_M, eye.z];

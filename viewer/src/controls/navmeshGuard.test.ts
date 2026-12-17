@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Navmesh } from '../scene/loader';
-import { EYE_HEIGHT_M, NavmeshGuard } from './navmeshGuard';
+import { EYE_HEIGHT_M, NavmeshGuard, setEyeHeightFor } from './navmeshGuard';
 
 // A 4 x 2 m floor split into two triangles, counter-clockwise from above.
 const mesh: Navmesh = {
@@ -75,5 +75,14 @@ describe('NavmeshGuard on a stepped floor', () => {
     const moved = guard.tryMove(new THREE.Vector3(1.95, EYE_HEIGHT_M, 1), new THREE.Vector3(0.1, 0, 0));
     expect(moved.y).toBeCloseTo(0.15 + EYE_HEIGHT_M);
     expect(guard.nearestPosition(3, 5).y).toBeCloseTo(0.15 + EYE_HEIGHT_M);
+  });
+});
+
+describe('eye height per room', () => {
+  it('is 1.5 m in the Passage and 1.2 m elsewhere', () => {
+    setEyeHeightFor('passage2fix-ma400');
+    expect(EYE_HEIGHT_M).toBe(1.5);
+    setEyeHeightFor('img7599');
+    expect(EYE_HEIGHT_M).toBe(1.2);
   });
 });

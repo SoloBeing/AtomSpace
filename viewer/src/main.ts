@@ -7,7 +7,7 @@ import { mountScaleTool } from './admin/scaleTool';
 import { mountScreenTool } from './admin/screenTool';
 import { mountSeatTool } from './admin/seatTool';
 import { FirstPersonControls, WALK_SPEED_MPS } from './controls/firstPerson';
-import { EYE_HEIGHT_M, NavmeshGuard, toFloor } from './controls/navmeshGuard';
+import { EYE_HEIGHT_M, NavmeshGuard, setEyeHeightFor, toFloor } from './controls/navmeshGuard';
 import { WalkSounds } from './controls/sounds';
 import { isTouchDevice, mountLandscapeFullscreen, mountTouchButtons, mountTouchControls } from './controls/touch';
 import { walkAlong, yawGap, yawTowards } from './nav/autoWalk';
@@ -48,6 +48,7 @@ const ROW_TOUR_MIN_S = 2; // short rows still take long enough to see the stage 
 
 async function start(app: HTMLElement, sceneName: string, params: URLSearchParams) {
   const admin = params.has('admin');
+  setEyeHeightFor(sceneName);
   const loading = mountLoadingScreen(app, sceneName, params.has('via'), params.get('arrive'));
   const bundle = await loadScene(sceneName);
   const seatsLoad = loadSeats(bundle.baseUrl); // most scenes have none

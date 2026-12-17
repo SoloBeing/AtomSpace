@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSeats, seatEye, seatPosition, SEATED_EYE_ABOVE_SEAT_M } from './seats';
+import { parseSeats, seatEye, seatPosition, SEATED_EYE_ABOVE_SEAT_M, SEATED_EYE_M } from './seats';
 
 const row = { first: [0, 0.5, 0] as [number, number, number], last: [4, 1.5, 0] as [number, number, number], seats: 5 };
 
@@ -16,6 +16,8 @@ describe('seats', () => {
 
   it('raises the eye above the seat', () => {
     expect(seatEye(row, 1)[1]).toBeCloseTo(0.5 + SEATED_EYE_ABOVE_SEAT_M);
+    expect(seatEye(row, 1, { at: () => 0.1 })[1]).toBeCloseTo(0.1 + SEATED_EYE_M); // floor known: from the floor
+    expect(seatEye(row, 1, { at: () => null })[1]).toBeCloseTo(0.5 + SEATED_EYE_ABOVE_SEAT_M);
   });
 
   it('accepts a valid file and rejects broken ones', () => {

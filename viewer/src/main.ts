@@ -235,7 +235,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     seated = true;
     seatPicker?.setSeated({ row, seat });
     screen?.show(); // here, in the click that sat you down, so the browser allows sound
-    const eye = seatEye(seats.rows[row - 1], seat);
+    const eye = seatEye(seats.rows[row - 1], seat, bundle.floor);
     // flyTo without the navmesh guard: seats are off the walkable floor on purpose.
     const seatView: Poi = { id: 'seat', name: 'Seat', position: seats.stage, view: { position: eye, target: seats.stage }, source: 'manual' };
     flying = true;
@@ -251,8 +251,8 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   const tourRow = async (row: number) => {
     if (!seats || !(await sit(row, 1))) return;
     const r = seats.rows[row - 1];
-    const from = new THREE.Vector3(...seatEye(r, 1));
-    const to = new THREE.Vector3(...seatEye(r, r.seats));
+    const from = new THREE.Vector3(...seatEye(r, 1, bundle.floor));
+    const to = new THREE.Vector3(...seatEye(r, r.seats, bundle.floor));
     const stage = new THREE.Vector3(...seats.stage);
     const durationMs = Math.max(ROW_TOUR_MIN_S, from.distanceTo(to) / ROW_TOUR_MPS) * 1000;
     const thisTrip = trip;
@@ -276,7 +276,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
         (row, seat, walk) => {
           if (walk && guard) {
             // Walk to the walkable spot nearest the seat (the aisle or legroom beside it), then sit.
-            const [x, , z] = seatEye(seats.rows[row - 1], seat);
+            const [x, , z] = seatEye(seats.rows[row - 1], seat, bundle.floor);
             if (autoWalk(toFloor(guard.nearestPosition(x, z)), `Row ${row}, Seat ${seat}`)) {
               pendingSeat = { row, seat };
               return;

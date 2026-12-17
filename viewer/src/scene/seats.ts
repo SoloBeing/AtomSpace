@@ -1,3 +1,4 @@
+import type { FloorHeights } from '../nav/floorHeights';
 import type { Vec3 } from './loader';
 
 /** A row of seats: the first and last seat as clicked on the seat cushions, with the rest spaced evenly between. */
@@ -15,7 +16,9 @@ export interface Seats {
 }
 
 const MAX_SEATS_PER_ROW = 200;
-// Seated eye height above the clicked cushion: eyes ~1.15 m above the floor, cushions ~0.45 m.
+/** Seated eye height above the floor under the seat. */
+export const SEATED_EYE_M = 1.2;
+// Without floor heights: eye above the clicked cushion (cushions ~0.5 m up).
 export const SEATED_EYE_ABOVE_SEAT_M = 0.7;
 
 const isVec3 = (v: unknown): v is Vec3 =>
@@ -43,10 +46,11 @@ export function seatPosition(row: SeatRow, seat: number): Vec3 {
   return [0, 1, 2].map((i) => row.first[i] + (row.last[i] - row.first[i]) * t) as Vec3;
 }
 
-/** The camera position for sitting in a seat. */
-export function seatEye(row: SeatRow, seat: number): Vec3 {
+/** The camera position for sitting in a seat: SEATED_EYE_M above the floor there, if `floor` knows it. */
+export function seatEye(row: SeatRow, seat: number, floor: FloorHeights | null = null): Vec3 {
   const [x, y, z] = seatPosition(row, seat);
-  return [x, y + SEATED_EYE_ABOVE_SEAT_M, z];
+  const ground = floor?.at(x, z);
+  return [x, ground != null ? ground + SEATED_EYE_M : y + SEATED_EYE_ABOVE_SEAT_M, z];
 }
 
 /** The scene's seats.json, or null when it has none (most scenes) or it is malformed. */

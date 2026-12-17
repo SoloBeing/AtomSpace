@@ -78,6 +78,21 @@ const balls = bundle.pois.map((p) => {
   return { id: p.id, ball, glow };
 });
 
+// Chevrons on the floor along the route ahead, pointing the way, with a pulse running forward along them.
+const CHEVRONS = 24;
+const CHEVRON_GAP_M = 0.8;
+const CHEVRON_FROM_M = 1; // the first one this far ahead, not under your feet
+const chevronGeometry = new THREE.ShapeGeometry(
+  new THREE.Shape([[-0.15, -0.1], [0, 0.05], [0.15, -0.1], [0.15, 0], [0, 0.15], [-0.15, 0]].map(([x, y]) => new THREE.Vector2(x, y))),
+).rotateX(-Math.PI / 2); // flat on the floor, pointing along -z
+const chevrons = new THREE.InstancedMesh(
+  chevronGeometry,
+  new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false }),
+  CHEVRONS,
+);
+chevrons.count = 0;
+chevrons.frustumCulled = false; // instances span the route; the mesh's own bounds don't
+anchor.add(chevrons);
 let start: Poi = pois[0];
 let second: Poi = pois[Math.min(1, pois.length - 1)];
 let first: THREE.Vector3 | null = null; // where the phone was on the first spot
@@ -103,6 +118,7 @@ function setDest(poi: Poi | null) {
   dest = poi;
   path = null;
   route.clear();
+  chevrons.count = 0;
   lastRoute = 0;
   for (const { id, ball, glow } of balls) {
     const on = id === poi?.id;
@@ -208,7 +224,7 @@ const spotMark = (poi: Poi, text: string, color = '#fff'): Mark => ({ x: poi.vie
 const destMark = (): Mark[] => (dest ? [{ x: dest.position[0], z: dest.position[2], color: GREEN }] : []);
 // Same query as the landscape rules in ar-test.html.
 const landscape = window.matchMedia('(orientation: landscape) and (max-height: 540px)');
-const arPlanWidth = () => (landscape.matches ? 100 : 120);
+const arPlanWidth = () => (document.body.classList.contains('wide') ? 100 : 120);
 function drawSetupPlan() {
   // As wide as fits, but never taller than ~60% of the screen (a long room on a phone on its side).
   const [x0, z0, x1, z1] = bounds;
@@ -282,6 +298,8 @@ $('go').onclick = async () => {
   $('overlay').style.display = 'flex';
   session.addEventListener('end', () => {
     $('overlay').style.display = 'none';
+    turn = 0;
+    document.body.classList.remove('turned', 'wide');
     destField.set(dest); // a destination picked in AR is the one set up next time
   });
   await renderer.xr.setSession(session);
@@ -317,14 +335,56 @@ function showPhoto(poi: Poi | null) {
   }
 }
 
-/** Every frame: line-up steps, or (lined up) the route from where the phone is, the arrow and the next turn. */
+const placer = new THREE.Object3D();
+const shade = new THREE.Color();
+function layChevrons(path: Vec3[], scale: number, now: number) {
+  let n = 0;
+  let along = 0;
+  let nextAt = CHEVRON_FROM_M / scale;
+  for (let i = 1; i < path.length && n < CHEVRONS; i++) {
+    const [a, b] = [path[i - 1], path[i]];
+    const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
+    const len = Math.hypot(dx, dz);
+    while (len > 1e-6 && nextAt <= along + len && n < CHEVRONS) {
+      const t = (nextAt - along) / len;
+      placer.position.set(a[0] + dx * t, a[1] + (b[1] - a[1]) * t + 0.03, a[2] + dz * t);
+      placer.rotation.set(0, Math.atan2(-dx, -dz), 0);
+      placer.updateMatrix();
+      chevrons.setMatrixAt(n, placer.matrix);
+      chevrons.setColorAt(n, shade.set(GREEN).multiplyScalar(0.45 + 0.55 * (0.5 + 0.5 * Math.sin(now / 150 - n * 0.9))));
+      n++;
+      nextAt += CHEVRON_GAP_M / scale;
+    }
+    along += len;
+  }
+  chevrons.count = n;
+  chevrons.instanceMatrix.needsUpdate = true;
+  if (chevrons.instanceColor) chevrons.instanceColor.needsUpdate = true;
+}
+
+// Held on its side with the screen still portrait (auto-rotate off): turn the overlay ourselves, from the camera's roll.
+let turn = 0; // degrees: 0, 90 (screen's right edge up) or -90
+function orient(cam: THREE.Camera) {
+  const q = new THREE.Quaternion().setFromRotationMatrix(cam.matrixWorld);
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q).y;
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q).y;
+  // 1.5× margins so it doesn't flicker near 45°; flat (facing the floor or ceiling) keeps what it had.
+  const next = Math.abs(right) > 1.5 * Math.abs(up) ? (right > 0 ? 90 : -90) : Math.abs(up) > 1.5 * Math.abs(right) ? 0 : turn;
+  if (next !== turn) {
+    turn = next;
+    document.body.style.setProperty('--turn', `${turn}deg`);
+  }
+  document.body.classList.toggle('turned', turn !== 0);
+  document.body.classList.toggle('wide', turn !== 0 || landscape.matches);
+}
+
+/** Every frame: line-up steps, or (lined up) the route from where the phone is, the chevrons and the next turn. */
 function guide(now: number) {
-  const arrow = $('arrow');
   const cam = renderer.xr.getCamera();
   const phone = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+  orient(cam);
   $('here').textContent = anchor.visible ? 'Line up again' : "I'm here";
   if (!anchor.visible) {
-    arrow.style.display = 'none';
     $('cancel').hidden = $('again').hidden = true;
     const spot = first ? second : start;
     const blink = Math.sin(now / 200) > 0 ? GREEN : '#fff';
@@ -349,7 +409,7 @@ function guide(now: number) {
     label.visible = poi.id === dest?.id || Math.hypot(poi.position[0] - here.x, poi.position[2] - here.z) * scale < LABEL_NEAR_M;
   }
   if (!dest) {
-    arrow.style.display = 'none';
+    chevrons.count = 0;
     $('cancel').hidden = $('again').hidden = true;
     info.textContent = 'Lined up. Search for a place above.';
     return;
@@ -361,16 +421,15 @@ function guide(now: number) {
     if (path) route.show(path);
   }
   const arrived = Math.hypot(here.x - goal[0], here.z - goal[2]) < 1;
-  arrow.style.display = path && !arrived ? 'block' : 'none';
+  if (path && !arrived) layChevrons(path, scale, now);
+  else chevrons.count = 0;
   $('again').hidden = !arrived;
   $('cancel').hidden = arrived;
   if (arrived) return void (info.textContent = `You've arrived: ${dest.name}`);
   if (!path) return void (info.textContent = `No walking route to ${dest.name} from here`);
-  info.textContent = `${turnCue(path, scale)}\nto ${dest.name} · ${formatDistance(routeLength(path) * scale)}${note ? ` · ${note}` : ''}`;
-  const next = path.find(([x, , z]) => Math.hypot(x - here.x, z - here.z) > 0.6) ?? goal;
-  const to = anchor.localToWorld(new THREE.Vector3(...next)).sub(phone);
-  const ahead = cam.getWorldDirection(new THREE.Vector3());
-  arrow.style.transform = `rotate(${yaw(ahead.x, ahead.z) - yaw(to.x, to.z)}rad)`;
+  const cue = turnCue(path, scale);
+  const symbol = cue.startsWith('Turn left') ? '↰' : cue.startsWith('Turn right') ? '↱' : '↑';
+  info.textContent = `${symbol} ${cue}\nto ${dest.name} · ${formatDistance(routeLength(path) * scale)}${note ? ` · ${note}` : ''}`;
 }
 
 function findFloor(frame: XRFrame) {

@@ -17,29 +17,32 @@
       .plan { justify-self: center; border-radius: 8px; background: #000; }
       .legend { font-size: 14px; color: #aaa; }
       #warn { color: #f88; }
-      #overlay { position: fixed; inset: 0; display: none; flex-direction: column; justify-content: space-between; padding: 12px; gap: 8px; pointer-events: none; }
-      #overlay > * { pointer-events: auto; }
+      #overlay { position: fixed; inset: 0; display: none; pointer-events: none; }
+      /* The overlay's content, turned by script when the phone is on its side but the screen stays portrait. */
+      #ui { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 12px; gap: 8px; box-sizing: border-box; }
+      #ui > * { pointer-events: auto; }
+      body.turned #ui { inset: auto; left: 50%; top: 50%; width: 100vh; height: 100vw; transform: translate(-50%, -50%) rotate(var(--turn)); }
       #top { display: flex; gap: 8px; align-items: flex-start; }
       #top .pick { flex: 1; }
       #bottom { display: flex; flex-direction: column; gap: 8px; }
       #photo { display: none; align-self: center; max-width: 60vw; max-height: 25vh; border-radius: 8px; border: 2px solid #5cf082; }
       #info { background: rgba(0,0,0,.7); padding: 12px; border-radius: 8px; font-size: 20px; text-align: center; white-space: pre-line; }
-      #arrow { display: none; align-self: center; font-size: 96px; line-height: 1; color: #5cf082; text-shadow: 0 0 10px #000; }
       #buttons { display: flex; gap: 8px; }
       #buttons button { flex: 1; }
       [hidden] { display: none !important; }
-      /* Phone on its side: little height, so the bottom stack becomes one row and the search half the width. */
+      /* Wide (landscape, by screen or by how the phone is held): little height, so the bottom becomes one row.
+         vmin is the short side and vmax the long side either way. */
+      body.wide #ui { padding: 8px; }
+      body.wide #top .pick { flex: 0 1 50vmax; }
+      body.wide .pick ul { max-height: 55vmin; }
+      body.wide .pick input { padding: 6px 10px; }
+      body.wide #bottom { flex-direction: row; align-items: flex-end; }
+      body.wide #photo { max-height: 35vmin; max-width: 30vmax; }
+      body.wide #info { flex: 1; font-size: 16px; padding: 8px; }
+      body.wide #buttons { flex-direction: column; width: 25vmax; }
+      body.wide #buttons button { font-size: 16px; padding: 8px; }
+      /* The setup page before AR: the screen really rotates there. */
       @media (orientation: landscape) and (max-height: 540px) {
-        #overlay { padding: 8px; }
-        #top .pick { flex: 0 1 50vw; }
-        .pick ul { max-height: 55vh; }
-        .pick input { padding: 6px 10px; }
-        #bottom { flex-direction: row; align-items: flex-end; }
-        #photo { max-height: 35vh; max-width: 30vw; }
-        #arrow { font-size: 64px; }
-        #info { flex: 1; font-size: 16px; padding: 8px; }
-        #buttons { flex-direction: column; width: 25vw; }
-        #buttons button { font-size: 16px; padding: 8px; }
         #setup { max-width: none; grid-template-columns: 1fr 1fr; align-items: start; }
         #setup > b, #setup > .legend, #setup > #warn, #setup > #go, #setup > #status { grid-column: 1 / -1; }
         #setup > .plan { grid-column: 2; grid-row: 2 / span 3; }
@@ -59,19 +62,20 @@
       <div id="status">Loading…</div>
     </div>
     <div id="overlay">
-      <div id="top">
-        <div class="pick" id="arPick"></div>
-        <canvas class="plan" id="arPlan"></canvas>
-      </div>
-      <div id="bottom">
-        <img id="photo" alt="" />
-        <div id="arrow" aria-hidden="true">⬆</div>
-        <div id="info" role="status"></div>
-        <div id="buttons">
-          <button id="here">I'm here</button>
-          <button id="again" hidden>Go somewhere else</button>
-          <button id="cancel" class="quiet" hidden>Cancel</button>
-          <button id="exit" class="quiet">Exit AR</button>
+      <div id="ui">
+        <div id="top">
+          <div class="pick" id="arPick"></div>
+          <canvas class="plan" id="arPlan"></canvas>
+        </div>
+        <div id="bottom">
+          <img id="photo" alt="" />
+          <div id="info" role="status"></div>
+          <div id="buttons">
+            <button id="here">I'm here</button>
+            <button id="again" hidden>Go somewhere else</button>
+            <button id="cancel" class="quiet" hidden>Cancel</button>
+            <button id="exit" class="quiet">Exit AR</button>
+          </div>
         </div>
       </div>
     </div>

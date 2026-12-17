@@ -11,6 +11,9 @@ export interface ScreenSpec {
 }
 
 const OFFSET_M = 0.02; // in front of the real screen, so its splat doesn't flicker through
+const DIM_OPACITY = 0.7; // house lights down: the hall 70% darker, rows and stage still faint
+const DIM_FADE_S = 1.5;
+const DIM_KEY = 'atomspace.dimLights';
 const MIN_SIDE_M = 0.2;
 
 const isVec3 = (v: unknown): v is Vec3 =>
@@ -102,6 +105,34 @@ export function createScreen(scene: THREE.Scene, spec: ScreenSpec, baseUrl: stri
   mesh.visible = false;
   scene.add(mesh);
 
+  // House lights: a dark shell around the camera, drawn after the room but before the screen, so only the room dims.
+  const shade = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false });
+  const dimmer = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 8), shade);
+  dimmer.renderOrder = 997;
+  dimmer.frustumCulled = false;
+  dimmer.visible = false;
+  dimmer.onBeforeRender = (_r, _s, camera) => {
+    dimmer.position.setFromMatrixPosition(camera.matrixWorld);
+    dimmer.updateMatrixWorld();
+  };
+  scene.add(dimmer);
+  let dimWanted = localStorage.getItem(DIM_KEY) !== 'off';
+  let fade = 0;
+  const fadeTo = (target: number) => {
+    const from = shade.opacity;
+    const start = performance.now();
+    const run = ++fade;
+    dimmer.visible = true;
+    const step = (now: number) => {
+      if (run !== fade) return; // a newer fade took over
+      const t = Math.min((now - start) / (DIM_FADE_S * 1000), 1);
+      shade.opacity = from + (target - from) * t * t * (3 - 2 * t);
+      if (t < 1) requestAnimationFrame(step);
+      else dimmer.visible = target > 0;
+    };
+    requestAnimationFrame(step);
+  };
+
   const sound = document.createElement('button');
   sound.type = 'button';
   sound.className = 'screen-sound';
@@ -112,12 +143,26 @@ export function createScreen(scene: THREE.Scene, spec: ScreenSpec, baseUrl: stri
     label();
     if (video.paused) void video.play().catch(() => {});
   });
-  soundSlot.append(sound);
+  const dim = document.createElement('button');
+  dim.type = 'button';
+  dim.className = 'screen-sound';
+  dim.hidden = true;
+  const dimLabel = () => (dim.textContent = dimWanted ? '💡 Lights up' : '🌙 Dim lights');
+  dim.addEventListener('click', () => {
+    dimWanted = !dimWanted;
+    localStorage.setItem(DIM_KEY, dimWanted ? 'on' : 'off');
+    dimLabel();
+    fadeTo(dimWanted ? DIM_OPACITY : 0);
+  });
+  soundSlot.append(sound, dim);
 
   return {
     show() {
       mesh.visible = true;
       sound.hidden = false;
+      dim.hidden = false;
+      dimLabel();
+      if (dimWanted) fadeTo(DIM_OPACITY);
       video.muted = false;
       label();
       // Started from a click (View now, row angles) sound is allowed; otherwise fall back to muted.
@@ -130,6 +175,8 @@ export function createScreen(scene: THREE.Scene, spec: ScreenSpec, baseUrl: stri
     hide() {
       mesh.visible = false;
       sound.hidden = true;
+      dim.hidden = true;
+      fadeTo(0);
       video.pause();
     },
   };

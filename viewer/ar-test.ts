@@ -1,11 +1,14 @@
 // Throwaway AR test (not part of the app): line up by standing on two POI view spots, then route from wherever the phone is.
+// Rooms joined to this one by two or more doors come along, placed by those doors (as on the joined minimap).
 import * as THREE from 'three';
 import { arrivalPhotoUrl, loadScene, type Poi, type Vec3 } from './src/scene/loader';
 import { Pathfinder, routeLength } from './src/nav/pathfinder';
 import { createRouteLine } from './src/nav/routeLine';
 import { createPins } from './src/poi/pins';
-import { NavmeshGuard } from './src/controls/navmeshGuard';
-import { createPoiSearch } from './src/poi/search';
+import { EYE_HEIGHT_M, NavmeshGuard } from './src/controls/navmeshGuard';
+import { createPoiSearch, type Found } from './src/poi/search';
+import { loadLinkedRooms, place, unplace } from './src/scene/linkedRooms';
+import { crossRoute, type FindPath } from './src/nav/crossRoute';
 import { turnCue } from './src/nav/turnCue';
 import { formatDistance } from './src/ui/routeStatus';
 
@@ -15,16 +18,85 @@ const info = $('info');
 const sceneName = new URLSearchParams(location.search).get('scene') ?? 'clite-ma400';
 
 const bundle = await loadScene(sceneName);
-const pois = bundle.pois.filter((p) => p.view); // line-up spots need a standing point
+const linked = await loadLinkedRooms(sceneName, bundle.pois);
+
+// Everything below is in this room's frame. A linked room converts to and from its own frame for walking checks.
+type Room = { scene: string; guard: NavmeshGuard; pathfinder: Pathfinder; toHome: (v: Vec3) => Vec3; fromHome: (v: Vec3) => Vec3 };
+const home: Room = {
+  scene: sceneName,
+  guard: new NavmeshGuard(bundle.navmesh!, bundle.floor),
+  pathfinder: new Pathfinder(bundle.navmesh!, bundle.floor),
+  toHome: (v) => v,
+  fromHome: (v) => v,
+};
+const rooms: Room[] = [
+  home,
+  ...linked.map((r): Room => ({
+    scene: r.scene,
+    guard: new NavmeshGuard(r.navmesh, r.floor),
+    pathfinder: new Pathfinder(r.navmesh, r.floor),
+    toHome: ([x, y, z]) => {
+      const [a, b] = place(r.placement, x, z);
+      return [a, y, b];
+    },
+    fromHome: ([x, y, z]) => {
+      const [a, b] = unplace(r.placement, x, z);
+      return [a, y, b];
+    },
+  })),
+];
+// Every place in every room, placed into this room's frame; linked ones say which room they're in.
+const roomOf = new Map<Poi, Room>();
+const allPois: Found[] = [...bundle.pois];
+for (const p of bundle.pois) roomOf.set(p, home);
+linked.forEach((r, i) => {
+  const room = rooms[i + 1];
+  for (const p of r.pois) {
+    const placed: Found = {
+      ...p,
+      position: room.toHome(p.position),
+      view: p.view && { position: room.toHome(p.view.position), target: room.toHome(p.view.target) },
+      room: { scene: r.scene, name: r.name },
+    };
+    allPois.push(placed);
+    roomOf.set(placed, room);
+  }
+});
+const pois = allPois.filter((p) => p.view); // line-up spots need a standing point
 const supported = await navigator.xr?.isSessionSupported('immersive-ar').catch(() => false);
 status.textContent = supported ? '' : 'AR is not available here. Open this page in Chrome over https.';
 
-const guard = new NavmeshGuard(bundle.navmesh!, bundle.floor);
-const pathfinder = new Pathfinder(bundle.navmesh!, bundle.floor);
-const onFloor = (x: number, z: number): Vec3 => {
-  const p = guard.nearestPosition(x, z);
-  return [p.x, p.y - 1.6, p.z]; // nearestPosition returns eye height (EYE_HEIGHT_M = 1.6)
-};
+/** The walkable floor point nearest (x, z) in `room`. */
+function onFloorIn(room: Room, x: number, z: number): Vec3 {
+  const [lx, , lz] = room.fromHome([x, 0, z]);
+  const p = room.guard.nearestPosition(lx, lz); // at eye height
+  return room.toHome([p.x, p.y - EYE_HEIGHT_M, p.z]);
+}
+/** The room whose floor (x, z) is on, or nearest to. */
+function roomAt(x: number, z: number): Room {
+  let best = home;
+  let bestGap = Infinity;
+  for (const room of rooms) {
+    const [fx, , fz] = onFloorIn(room, x, z);
+    const gap = Math.hypot(fx - x, fz - z);
+    if (gap < bestGap) [best, bestGap] = [room, gap];
+  }
+  return best;
+}
+const finder = (room: Room): FindPath => (a, b) => room.pathfinder.findPath(room.fromHome(a), room.fromHome(b))?.map(room.toHome) ?? null;
+/** A route from where you stand to `goal` in `goalRoom`: straight there, or through the doors between the rooms. */
+function routeTo(x: number, z: number, goalRoom: Room, goal: Vec3): Vec3[] | null {
+  const room = roomAt(x, z);
+  const from = onFloorIn(room, x, z);
+  if (room === goalRoom) return finder(room)(from, goal);
+  const doors = allPois.flatMap((d) => {
+    if (roomOf.get(d) !== room || d.portal?.scene !== goalRoom.scene) return [];
+    const arrive = allPois.find((a) => roomOf.get(a) === goalRoom && a.id === d.portal!.arrive);
+    if (!arrive) return [];
+    return [{ door: onFloorIn(room, d.position[0], d.position[2]), arrive: onFloorIn(goalRoom, arrive.position[0], arrive.position[2]) }];
+  });
+  return crossRoute(from, goal, finder(room), finder(goalRoom), doors);
+}
 
 const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
 renderer.xr.enabled = true;
@@ -38,7 +110,7 @@ anchor.visible = false;
 root.add(anchor);
 const route = createRouteLine(anchor);
 // Every POI: its name, a ball on the marked point and a stalk to the floor, so its place is readable.
-createPins(anchor, bundle.pois);
+createPins(anchor, allPois);
 // The viewer's labels keep one size on screen; in AR that reads as sliding, so give them a real size.
 anchor.traverse((o) => {
   if (o instanceof THREE.Sprite) {
@@ -58,7 +130,7 @@ fade.addColorStop(1, 'rgba(255,255,255,0)');
 ctx.fillStyle = fade;
 ctx.fillRect(0, 0, 64, 64);
 const haloTexture = new THREE.CanvasTexture(halo);
-const balls = bundle.pois.map((p) => {
+const balls = allPois.map((p) => {
   const ball = new THREE.Mesh(pinGeometry, new THREE.MeshBasicMaterial({ color: 0xffaa00, transparent: true }));
   const glow = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: haloTexture, color: 0xffaa00, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
@@ -69,13 +141,13 @@ const balls = bundle.pois.map((p) => {
   };
   ball.add(glow);
   ball.position.fromArray(p.position);
-  const floor = onFloor(p.position[0], p.position[2])[1];
+  const floor = onFloorIn(roomOf.get(p)!, p.position[0], p.position[2])[1];
   const stalk = new THREE.BufferGeometry().setFromPoints([
     ball.position.clone(),
     new THREE.Vector3(p.position[0], floor, p.position[2]),
   ]);
   anchor.add(ball, new THREE.Line(stalk, new THREE.LineBasicMaterial({ color: 0xffaa00 })));
-  return { id: p.id, ball, glow };
+  return { poi: p, ball, glow };
 });
 
 // Chevrons on the floor along the route ahead, pointing the way, with a pulse running forward along them.
@@ -97,7 +169,7 @@ let start: Poi = pois[0];
 let second: Poi = pois[Math.min(1, pois.length - 1)];
 let first: THREE.Vector3 | null = null; // where the phone was on the first spot
 let note = ''; // why the last tap was refused, or how well the two spots matched
-let dest: Poi | null = pois[Math.min(1, pois.length - 1)] ?? null;
+let dest: Found | null = pois[Math.min(1, pois.length - 1)] ?? null;
 let path: Vec3[] | null = null;
 let lastRoute = 0;
 let floorY = Infinity; // lowest flat surface seen this session: the real floor, not the phone's guess
@@ -114,14 +186,14 @@ anchor.traverse((o) => {
 });
 
 /** The destination stands out: big and green. The rest are small and dimmed. Null clears the route. */
-function setDest(poi: Poi | null) {
+function setDest(poi: Found | null) {
   dest = poi;
   path = null;
   route.clear();
   chevrons.count = 0;
   lastRoute = 0;
-  for (const { id, ball, glow } of balls) {
-    const on = id === poi?.id;
+  for (const { poi: p, ball, glow } of balls) {
+    const on = p === poi;
     ball.material.color.set(on ? GREEN : AMBER);
     glow.material.color.set(on ? GREEN : AMBER);
     ball.material.opacity = on ? 1 : 0.6;
@@ -131,7 +203,8 @@ function setDest(poi: Poi | null) {
 }
 
 /** A search box over `list`; tapping it with nothing typed lists every place (the fallback if typing is awkward). */
-function pickField(host: HTMLElement, label: string, list: Poi[], onPick: (poi: Poi) => void) {
+const nameOf = (poi: Found) => (poi.room ? `${poi.name} · ${poi.room.name}` : poi.name);
+function pickField(host: HTMLElement, label: string, list: Found[], onPick: (poi: Found) => void) {
   const search = createPoiSearch(list);
   const wrap = document.createElement('label');
   wrap.textContent = label;
@@ -142,15 +215,15 @@ function pickField(host: HTMLElement, label: string, list: Poi[], onPick: (poi: 
   const results = document.createElement('ul');
   wrap.append(input);
   host.append(wrap, results);
-  const show = (items: Poi[]) =>
+  const show = (items: Found[]) =>
     results.replaceChildren(
       ...items.map((poi) => {
         const item = document.createElement('li');
-        item.textContent = poi.name;
+        item.textContent = nameOf(poi);
         // pointerdown, not click: the input's blur would clear the list first.
         item.addEventListener('pointerdown', (event) => {
           event.preventDefault();
-          input.value = poi.name;
+          input.value = nameOf(poi);
           results.replaceChildren();
           input.blur();
           onPick(poi);
@@ -166,8 +239,8 @@ function pickField(host: HTMLElement, label: string, list: Poi[], onPick: (poi: 
   input.addEventListener('blur', () => results.replaceChildren());
   return {
     input,
-    set(poi: Poi | null) {
-      input.value = poi?.name ?? '';
+    set(poi: Found | null) {
+      input.value = poi ? nameOf(poi) : '';
     },
   };
 }
@@ -175,14 +248,31 @@ function pickField(host: HTMLElement, label: string, list: Poi[], onPick: (poi: 
 // The room from above (topview.png), with marks on it: in setup and, small, in AR.
 const plan = new Image();
 const topview = bundle.manifest.topview;
-const bounds = topview?.bounds_xz ?? planBounds();
+const homeBounds = topview?.bounds_xz ?? planBounds(bundle.navmesh!.vertices.map(([x, , z]) => [x, z]));
 if (topview) {
   plan.onload = () => drawSetupPlan();
   plan.src = `${bundle.baseUrl}/${topview.file}`;
 }
-function planBounds(): [number, number, number, number] {
-  const xs = bundle.navmesh!.vertices.map((v) => v[0]);
-  const zs = bundle.navmesh!.vertices.map((v) => v[2]);
+// Linked rooms' plans, dimmed, turned and shifted into place (as on the joined minimap).
+const linkedPlans = linked.map((r) => {
+  const img = new Image();
+  if (r.topview) {
+    img.onload = () => drawSetupPlan();
+    img.src = r.topview.url;
+  }
+  const own = r.topview?.bounds ?? planBounds(r.navmesh.vertices.map(([x, , z]) => [x, z]));
+  return { img, own, placement: r.placement };
+});
+const bounds = planBounds([
+  [homeBounds[0], homeBounds[1]],
+  [homeBounds[2], homeBounds[3]],
+  ...linkedPlans.flatMap(({ own: [a, b, c, d], placement }) =>
+    [[a, b], [c, b], [a, d], [c, d]].map(([x, z]) => place(placement, x, z)),
+  ),
+]);
+function planBounds(points: [number, number][]): [number, number, number, number] {
+  const xs = points.map((p) => p[0]);
+  const zs = points.map((p) => p[1]);
   return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
 }
 type Mark = { x: number; z: number; color: string; text?: string };
@@ -200,7 +290,18 @@ function drawPlan(canvas: HTMLCanvasElement, cssWidth: number, marks: Mark[]) {
   const c = canvas.getContext('2d')!;
   c.setTransform(ratio, 0, 0, ratio, 0, 0);
   c.clearRect(0, 0, w, h);
-  if (plan.complete && plan.naturalWidth > 0) c.drawImage(plan, 0, 0, w, h);
+  for (const { img, own: [a, b, cx, d], placement: p } of linkedPlans) {
+    if (!img.complete || img.naturalWidth === 0) continue;
+    c.save();
+    c.globalAlpha = 0.6;
+    c.transform(s * p.cos, s * p.sin, -s * p.sin, s * p.cos, (p.tx - x0) * s, (p.tz - z0) * s);
+    c.drawImage(img, a, b, cx - a, d - b);
+    c.restore();
+  }
+  if (plan.complete && plan.naturalWidth > 0) {
+    const [a, b, cx, d] = homeBounds;
+    c.drawImage(plan, (a - x0) * s, (b - z0) * s, (cx - a) * s, (d - b) * s);
+  }
   const r = Math.max(5, cssWidth / 30);
   for (const m of marks) {
     const [px, py] = [(m.x - x0) * s, (m.z - z0) * s];
@@ -236,10 +337,10 @@ function drawSetupPlan() {
 }
 
 window.addEventListener('resize', () => drawSetupPlan()); // turning the phone
-const destField = pickField($('destPick'), 'Where do you want to go?', bundle.pois, setDest);
+const destField = pickField($('destPick'), 'Where do you want to go?', allPois, setDest);
 const startField = pickField($('startPick'), '① First line-up spot', pois, (p) => ((start = p), drawSetupPlan()));
 const secondField = pickField($('secondPick'), '② Second line-up spot', pois, (p) => ((second = p), drawSetupPlan()));
-const arField = pickField($('arPick'), 'Where to?', bundle.pois, setDest);
+const arField = pickField($('arPick'), 'Where to?', allPois, setDest);
 destField.set(dest);
 startField.set(start);
 secondField.set(second);
@@ -325,7 +426,7 @@ $('again').onclick = () => {
 function showPhoto(poi: Poi | null) {
   const img = $<HTMLImageElement>('photo');
   if (!poi) return void (img.style.display = 'none');
-  const url = arrivalPhotoUrl(sceneName, poi.id);
+  const url = arrivalPhotoUrl(roomOf.get(poi)!.scene, poi.id);
   if (img.dataset.for !== poi.id) {
     img.dataset.for = poi.id;
     img.style.display = 'none';
@@ -406,7 +507,7 @@ function guide(now: number) {
   drawPlan($('arPlan'), arPlanWidth(), [...destMark(), { x: here.x, z: here.z, color: '#4af' }]);
   for (const label of labels) {
     const poi = label.userData.poi as Poi;
-    label.visible = poi.id === dest?.id || Math.hypot(poi.position[0] - here.x, poi.position[2] - here.z) * scale < LABEL_NEAR_M;
+    label.visible = poi === dest || Math.hypot(poi.position[0] - here.x, poi.position[2] - here.z) * scale < LABEL_NEAR_M;
   }
   if (!dest) {
     chevrons.count = 0;
@@ -414,10 +515,10 @@ function guide(now: number) {
     info.textContent = 'Lined up. Search for a place above.';
     return;
   }
-  const goal = onFloor(dest.position[0], dest.position[2]);
+  const goal = onFloorIn(roomOf.get(dest)!, dest.position[0], dest.position[2]);
   if (now - lastRoute > 500) {
     lastRoute = now;
-    path = pathfinder.findPath(onFloor(here.x, here.z), goal) ?? path;
+    path = routeTo(here.x, here.z, roomOf.get(dest)!, goal) ?? path;
     if (path) route.show(path);
   }
   const arrived = Math.hypot(here.x - goal[0], here.z - goal[2]) < 1;
@@ -425,11 +526,11 @@ function guide(now: number) {
   else chevrons.count = 0;
   $('again').hidden = !arrived;
   $('cancel').hidden = arrived;
-  if (arrived) return void (info.textContent = `You've arrived: ${dest.name}`);
-  if (!path) return void (info.textContent = `No walking route to ${dest.name} from here`);
+  if (arrived) return void (info.textContent = `You've arrived: ${nameOf(dest)}`);
+  if (!path) return void (info.textContent = `No walking route to ${nameOf(dest)} from here`);
   const cue = turnCue(path, scale);
   const symbol = cue.startsWith('Turn left') ? '↰' : cue.startsWith('Turn right') ? '↱' : '↑';
-  info.textContent = `${symbol} ${cue}\nto ${dest.name} · ${formatDistance(routeLength(path) * scale)}${note ? ` · ${note}` : ''}`;
+  info.textContent = `${symbol} ${cue}\nto ${nameOf(dest)} · ${formatDistance(routeLength(path) * scale)}${note ? ` · ${note}` : ''}`;
 }
 
 function findFloor(frame: XRFrame) {

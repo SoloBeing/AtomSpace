@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitDoors, place } from './linkedRooms';
+import { fitDoors, place, unplace } from './linkedRooms';
 
 describe('fitDoors', () => {
   it('recovers a turn and shift from two door pairs', () => {
@@ -40,5 +40,16 @@ describe('fitDoors', () => {
         { here: [0.3, 0], there: [0.3, 0] },
       ]),
     ).toBeNull();
+  });
+
+  it('unplace undoes place', () => {
+    const p = fitDoors([
+      { here: [1, 2], there: [0, 0] },
+      { here: [1, 5], there: [3, 0] },
+    ])!;
+    const [x, z] = place(p, 1.5, -2);
+    const [bx, bz] = unplace(p, x, z);
+    expect(bx).toBeCloseTo(1.5);
+    expect(bz).toBeCloseTo(-2);
   });
 });

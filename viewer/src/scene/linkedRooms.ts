@@ -1,3 +1,4 @@
+import type { FloorHeights } from '../nav/floorHeights';
 import { loadScene, loadWorlds, type Navmesh, type Poi } from './loader';
 
 type XZ = [number, number];
@@ -15,6 +16,8 @@ export interface LinkedRoom {
   scene: string;
   name: string;
   navmesh: Navmesh;
+  /** Its stepped-floor heights, null on a flat floor (for routing in it). */
+  floor: FloorHeights | null;
   pois: Poi[];
   topview: { url: string; bounds: [number, number, number, number] } | null;
   placement: Placement;
@@ -56,6 +59,12 @@ export function place(p: Placement, x: number, z: number): XZ {
   return [p.cos * x - p.sin * z + p.tx, p.sin * x + p.cos * z + p.tz];
 }
 
+/** The inverse of place: a point in this room's frame back into the neighbour room's own frame. */
+export function unplace(p: Placement, x: number, z: number): XZ {
+  const [dx, dz] = [x - p.tx, z - p.tz];
+  return [p.cos * dx + p.sin * dz, -p.sin * dx + p.cos * dz];
+}
+
 /**
  * Every room this one has portals to with at least two door pairs, placed on this room's map. Rooms that fail
  * to load or can't be placed are left out; the map then just shows this room.
@@ -81,6 +90,7 @@ export async function loadLinkedRooms(sceneName: string, pois: Poi[]): Promise<L
           scene,
           name: names.get(scene) ?? scene,
           navmesh: other.navmesh,
+          floor: other.floor,
           pois: other.pois,
           topview: plan ? { url: `${other.baseUrl}/${plan.file}`, bounds: plan.bounds_xz } : null,
           placement,

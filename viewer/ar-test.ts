@@ -206,12 +206,20 @@ function drawPlan(canvas: HTMLCanvasElement, cssWidth: number, marks: Mark[]) {
 }
 const spotMark = (poi: Poi, text: string, color = '#fff'): Mark => ({ x: poi.view!.position[0], z: poi.view!.position[2], color, text });
 const destMark = (): Mark[] => (dest ? [{ x: dest.position[0], z: dest.position[2], color: GREEN }] : []);
+// Same query as the landscape rules in ar-test.html.
+const landscape = window.matchMedia('(orientation: landscape) and (max-height: 540px)');
+const arPlanWidth = () => (landscape.matches ? 100 : 120);
 function drawSetupPlan() {
-  drawPlan($('setupPlan'), Math.min(window.innerWidth - 32, 480), [...destMark(), spotMark(start, '1'), spotMark(second, '2')]);
+  // As wide as fits, but never taller than ~60% of the screen (a long room on a phone on its side).
+  const [x0, z0, x1, z1] = bounds;
+  const across = landscape.matches ? window.innerWidth / 2 - 32 : Math.min(window.innerWidth - 32, 480);
+  const width = Math.min(across, window.innerHeight * 0.6 * ((x1 - x0) / (z1 - z0)));
+  drawPlan($('setupPlan'), width, [...destMark(), spotMark(start, '1'), spotMark(second, '2')]);
   const apart = Math.hypot(start.view!.position[0] - second.view!.position[0], start.view!.position[2] - second.view!.position[2]);
   $('warn').textContent = apart < 1 ? 'Pick two line-up spots at least 1 m apart.' : '';
 }
 
+window.addEventListener('resize', () => drawSetupPlan()); // turning the phone
 const destField = pickField($('destPick'), 'Where do you want to go?', bundle.pois, setDest);
 const startField = pickField($('startPick'), '① First line-up spot', pois, (p) => ((start = p), drawSetupPlan()));
 const secondField = pickField($('secondPick'), '② Second line-up spot', pois, (p) => ((second = p), drawSetupPlan()));
@@ -320,7 +328,7 @@ function guide(now: number) {
     $('cancel').hidden = $('again').hidden = true;
     const spot = first ? second : start;
     const blink = Math.sin(now / 200) > 0 ? GREEN : '#fff';
-    drawPlan($('arPlan'), 120, [...destMark(), spotMark(start, '1', first ? '#888' : blink), ...(first ? [spotMark(second, '2', blink)] : [])]);
+    drawPlan($('arPlan'), arPlanWidth(), [...destMark(), spotMark(start, '1', first ? '#888' : blink), ...(first ? [spotMark(second, '2', blink)] : [])]);
     showPhoto(spot);
     let step = first
       ? `Step 2 of 2: walk to "${second.name}" (② on the map), then tap "I'm here".`
@@ -335,7 +343,7 @@ function guide(now: number) {
   showPhoto(null);
   const here = anchor.worldToLocal(phone.clone());
   const scale = anchor.scale.x;
-  drawPlan($('arPlan'), 120, [...destMark(), { x: here.x, z: here.z, color: '#4af' }]);
+  drawPlan($('arPlan'), arPlanWidth(), [...destMark(), { x: here.x, z: here.z, color: '#4af' }]);
   for (const label of labels) {
     const poi = label.userData.poi as Poi;
     label.visible = poi.id === dest?.id || Math.hypot(poi.position[0] - here.x, poi.position[2] - here.z) * scale < LABEL_NEAR_M;

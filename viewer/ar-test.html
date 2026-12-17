@@ -21,7 +21,6 @@
       #overlay > * { pointer-events: auto; }
       #top { display: flex; gap: 8px; align-items: flex-start; }
       #top .pick { flex: 1; }
-      #arPlan { width: 120px; }
       #bottom { display: flex; flex-direction: column; gap: 8px; }
       #photo { display: none; align-self: center; max-width: 60vw; max-height: 25vh; border-radius: 8px; border: 2px solid #5cf082; }
       #info { background: rgba(0,0,0,.7); padding: 12px; border-radius: 8px; font-size: 20px; text-align: center; white-space: pre-line; }
@@ -29,6 +28,22 @@
       #buttons { display: flex; gap: 8px; }
       #buttons button { flex: 1; }
       [hidden] { display: none !important; }
+      /* Phone on its side: little height, so the bottom stack becomes one row and the search half the width. */
+      @media (orientation: landscape) and (max-height: 540px) {
+        #overlay { padding: 8px; }
+        #top .pick { flex: 0 1 50vw; }
+        .pick ul { max-height: 55vh; }
+        .pick input { padding: 6px 10px; }
+        #bottom { flex-direction: row; align-items: flex-end; }
+        #photo { max-height: 35vh; max-width: 30vw; }
+        #arrow { font-size: 64px; }
+        #info { flex: 1; font-size: 16px; padding: 8px; }
+        #buttons { flex-direction: column; width: 25vw; }
+        #buttons button { font-size: 16px; padding: 8px; }
+        #setup { max-width: none; grid-template-columns: 1fr 1fr; align-items: start; }
+        #setup > b, #setup > .legend, #setup > #warn, #setup > #go, #setup > #status { grid-column: 1 / -1; }
+        #setup > .plan { grid-column: 2; grid-row: 2 / span 3; }
+      }
     </style>
   </head>
   <body>

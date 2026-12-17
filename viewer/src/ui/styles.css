@@ -1048,6 +1048,8 @@ body {
 @media (max-width: 720px) {
   .route-status {
     top: 104px; /* below the full-width search box and the FPS counter */
+    white-space: normal; /* the Auto-walk and Teleport buttons wrap under the text on a phone */
+    text-align: center;
   }
 }
 

@@ -139,16 +139,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
           },
           nearPoi: (poi) => (guard ? routeEnd(poi, guard) : null),
           walk: (to, poi) => autoWalk(to, poi?.name ?? 'the marked spot'),
-          teleport: (to, poi) => {
-            standUp();
-            pendingSeat = null;
-            autoPath = null;
-            viewer.camera.position.set(to[0], to[1] + EYE_HEIGHT_M, to[2]);
-            if (poi) viewer.camera.lookAt(poi.position[0], viewer.camera.position.y, poi.position[2]);
-            bob.set(0, 0, 0);
-            controls.stop();
-            directions?.update(to); // a route in progress redraws from here
-          },
+          teleport: (to, poi) => teleportTo(to, poi),
         },
         linked,
       )
@@ -168,14 +159,33 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     const from = toFloor(viewer.camera.position);
     const path = pathfinder?.findPath(from, to);
     if (!path || !directions) return false;
+    if (to !== routeTarget?.to) {
+      routeTarget = null; // a walk from the map card: not the search's route any more
+      routeStatus.offerMoves(false);
+    }
     destination = name;
     directions.start(from, to);
     autoPath = path;
     lookedAway = 0;
     return true;
   };
+  const teleportTo = (to: Vec3, poi: Poi | null) => {
+    standUp();
+    pendingSeat = null;
+    autoPath = null;
+    viewer.camera.position.set(to[0], to[1] + EYE_HEIGHT_M, to[2]);
+    if (poi) viewer.camera.lookAt(poi.position[0], viewer.camera.position.y, poi.position[2]);
+    bob.set(0, 0, 0);
+    controls.stop();
+    directions?.update(to); // a route in progress redraws from here
+  };
+  // Where the search's route goes (for a linked room: its door), so the banner can walk or jump you there.
+  let routeTarget: { to: Vec3; poi: Poi; label: string } | null = null;
   // Cancelling stops the route, which hides the banner.
-  const routeStatus = mountRouteStatus(app, () => directions?.stop());
+  const routeStatus = mountRouteStatus(app, () => directions?.stop(), {
+    walk: () => routeTarget && autoWalk(routeTarget.to, routeTarget.label),
+    teleport: () => routeTarget && teleportTo(routeTarget.to, routeTarget.poi),
+  });
   let destination = '';
   const directions = pathfinder
     ? new Directions(
@@ -199,6 +209,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
           }
           else {
             routeStatus.hide();
+            routeTarget = null;
             pendingSeat = null;
             autoPath = null;
             onward = null;
@@ -234,7 +245,12 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     // With a navmesh, show the way and let the user walk it.
     if (directions && guard) {
       destination = label; // before start(), which reports the first distance straight away
-      if (directions.start(toFloor(viewer.camera.position), routeEnd(poi, guard))) return carryOn(); // after: a failed start clears it
+      const to = routeEnd(poi, guard);
+      if (directions.start(toFloor(viewer.camera.position), to)) {
+        routeTarget = { to, poi, label };
+        routeStatus.offerMoves(true);
+        return carryOn(); // after start(): a failed start clears it
+      }
     }
     carryOn();
     // No navmesh, or no walking route to this POI: nothing to draw, so fly there.

@@ -1,8 +1,7 @@
-import type { PoiSearch } from '../poi/search';
-import type { Poi } from '../scene/loader';
+import type { Found, PoiSearch } from '../poi/search';
 
 /** Search input with a live results list; keyboard and click both select a result. */
-export function mountSearchBar(container: HTMLElement, search: PoiSearch, onSelect: (poi: Poi) => void): void {
+export function mountSearchBar(container: HTMLElement, search: PoiSearch, onSelect: (poi: Found) => void): void {
   const root = document.createElement('div');
   root.className = 'search';
   const input = document.createElement('input');
@@ -13,14 +12,14 @@ export function mountSearchBar(container: HTMLElement, search: PoiSearch, onSele
   root.append(input, list);
   container.append(root);
 
-  let results: Poi[] = [];
+  let results: Found[] = [];
   let active = 0;
 
   const render = () => {
     list.replaceChildren(
       ...results.map((poi, i) => {
         const item = document.createElement('li');
-        item.textContent = poi.name;
+        item.textContent = poi.room ? `${poi.name} · ${poi.room.name}` : poi.name;
         item.classList.toggle('active', i === active);
         // mousedown, not click: the input's blur would otherwise clear the list first.
         item.addEventListener('mousedown', (event) => {
@@ -32,13 +31,13 @@ export function mountSearchBar(container: HTMLElement, search: PoiSearch, onSele
     );
   };
 
-  const setResults = (next: Poi[]) => {
+  const setResults = (next: Found[]) => {
     results = next;
     active = 0;
     render();
   };
 
-  const select = (poi: Poi) => {
+  const select = (poi: Found) => {
     input.value = '';
     setResults([]);
     input.blur();

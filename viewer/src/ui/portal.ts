@@ -4,10 +4,11 @@ import type { Poi } from '../scene/loader';
 export const PORTAL_REACH_M = 1.5;
 const FADE_MS = 600;
 
-/** The page URL for walking through `poi`'s portal, keeping admin mode if it's on. */
-export function portalUrl(poi: Poi, current: URLSearchParams): string {
+/** The page URL for walking through `poi`'s portal, keeping admin mode if it's on; `goto` is a POI there to route on to. */
+export function portalUrl(poi: Poi, current: URLSearchParams, goto?: string): string {
   const next = new URLSearchParams({ scene: poi.portal!.scene, via: '1' });
   if (poi.portal!.arrive) next.set('arrive', poi.portal!.arrive);
+  if (goto) next.set('goto', goto);
   if (current.has('admin')) next.set('admin', '');
   return `?${next}`;
 }
@@ -67,4 +68,16 @@ export function mountPortalPrompt(container: HTMLElement, touch: boolean, onEnte
       if (poi) button.textContent = `${touch ? 'Tap' : 'Press E'} to enter: ${poi.name}`;
     },
   };
+}
+
+/** The doorway among `pois` leading to `scene` with the shortest walk (`walk` gives metres, Infinity if none). */
+export function nearestDoor(pois: Poi[], scene: string, walk: (door: Poi) => number): Poi | null {
+  let best: Poi | null = null;
+  let bestWalk = Infinity;
+  for (const door of pois) {
+    if (door.portal?.scene !== scene) continue;
+    const metres = walk(door);
+    if (!best || metres < bestWalk) [best, bestWalk] = [door, metres];
+  }
+  return best;
 }

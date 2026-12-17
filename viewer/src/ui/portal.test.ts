@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Poi } from '../scene/loader';
-import { portalInReach, portalUrl } from './portal';
+import { nearestDoor, portalInReach, portalUrl } from './portal';
 
 const poi = (id: string, x: number, z: number, portal?: Poi['portal']): Poi => ({
   id,
@@ -25,5 +25,24 @@ describe('portals', () => {
     expect(portalUrl(door, new URLSearchParams('scene=clite'))).toBe('?scene=arkit-1&via=1&arrive=back-door');
     expect(portalUrl(farDoor, new URLSearchParams('scene=clite&admin'))).toBe('?scene=arkit-2&via=1&admin=');
     expect(new URLSearchParams(portalUrl(farDoor, new URLSearchParams('admin'))).has('admin')).toBe(true);
+  });
+});
+
+describe('routing on through a doorway', () => {
+  const a = poi('a', 0, 0, { scene: 'passage', arrive: 'exit-1' });
+  const b = poi('b', 9, 0, { scene: 'passage', arrive: 'exit-2' });
+  const c = poi('c', 1, 0, { scene: 'lab' });
+
+  it('picks the door to that room with the shortest walk', () => {
+    const walk = (d: Poi) => ({ a: 12, b: 4, c: 1 })[d.id as 'a' | 'b' | 'c'];
+    expect(nearestDoor([a, b, c], 'passage', walk)).toBe(b);
+    expect(nearestDoor([a, b, c], 'passage', () => Infinity)).toBe(a); // no route anywhere: still a door
+    expect(nearestDoor([c], 'passage', walk)).toBeNull();
+  });
+
+  it('carries the goal through the portal link', () => {
+    expect(portalUrl(a, new URLSearchParams('scene=img7599'), 'elevator-1')).toBe(
+      '?scene=passage&via=1&arrive=exit-1&goto=elevator-1',
+    );
   });
 });

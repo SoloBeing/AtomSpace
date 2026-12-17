@@ -16,7 +16,7 @@ import { Pathfinder, routeLength } from './nav/pathfinder';
 import { createRouteLine } from './nav/routeLine';
 import { cancelFlight, flyTo } from './poi/flyTo';
 import { createPins } from './poi/pins';
-import { createPoiSearch } from './poi/search';
+import { createPoiSearch, type Found } from './poi/search';
 import { loadScene, loadWorlds, type Poi, preloadThumbnails, type Vec3 } from './scene/loader';
 import { loadLinkedRooms } from './scene/linkedRooms';
 import { createScreen, loadScreen, type Screen } from './scene/screen';
@@ -28,7 +28,7 @@ import { mountFpsCounter } from './ui/fpsCounter';
 import { mountLoadingScreen } from './ui/loadingScreen';
 import { mountMinimap } from './ui/minimap';
 import { mountPoiCard } from './ui/poiCard';
-import { mountPortalPrompt, portalInReach, portalUrl } from './ui/portal';
+import { mountPortalPrompt, nearestDoor, portalInReach, portalUrl } from './ui/portal';
 import { formatDistance, mountRouteStatus } from './ui/routeStatus';
 import { mountSearchBar } from './ui/searchBar';
 import { mountSeatPicker, type SeatPicker } from './ui/seatPicker';
@@ -116,8 +116,12 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   viewer.onFrame(mountFpsCounter(app));
   const pins = createPins(viewer.scene, bundle.pois);
   let livePois = bundle.pois; // the admin POI editor can add doorways while you walk
-  const portalPrompt = mountPortalPrompt(app, touch, (poi) => location.assign(portalUrl(poi, params)));
-  let search = createPoiSearch(bundle.pois);
+  // A POI in a linked room we're routing to: its door is on this room's route, and going through carries it on.
+  let onward: { scene: string; id: string } | null = null;
+  const portalPrompt = mountPortalPrompt(app, touch, (poi) =>
+    location.assign(portalUrl(poi, params, onward?.scene === poi.portal!.scene ? onward.id : undefined)),
+  );
+  let search = createPoiSearch(bundle.pois, linked);
   const pathfinder = bundle.navmesh ? new Pathfinder(bundle.navmesh, bundle.floor) : null;
   const plan = bundle.manifest.topview;
   const minimap = bundle.navmesh
@@ -197,6 +201,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
             routeStatus.hide();
             pendingSeat = null;
             autoPath = null;
+            onward = null;
           }
         },
       )
@@ -205,16 +210,33 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   const routeEnd = (poi: Poi, g: NavmeshGuard): Vec3 => toFloor(g.nearestPosition(poi.position[0], poi.position[2]));
   let flying = false;
   let trip = 0;
-  const goTo = (poi: Poi) => {
+  const goTo = (found: Found) => {
     standUp();
     pendingSeat = null;
     card.hide();
     autoPath = null;
+    onward = null;
+    let poi: Poi = found;
+    let label = found.name;
+    if (found.room) {
+      // In a linked room: head for the nearest (by walk) door that leads there; going through carries the goal on.
+      const door = nearestDoor(livePois, found.room.scene, (d) => {
+        const path = guard && pathfinder?.findPath(toFloor(viewer.camera.position), routeEnd(d, guard));
+        return path ? routeLength(path) : Infinity;
+      });
+      if (!door) return;
+      poi = door;
+      label = `${found.name} (${found.room.name}) via ${door.name}`;
+    }
+    const carryOn = () => {
+      if (found.room) onward = { scene: found.room.scene, id: found.id };
+    };
     // With a navmesh, show the way and let the user walk it.
     if (directions && guard) {
-      destination = poi.name; // before start(), which reports the first distance straight away
-      if (directions.start(toFloor(viewer.camera.position), routeEnd(poi, guard))) return;
+      destination = label; // before start(), which reports the first distance straight away
+      if (directions.start(toFloor(viewer.camera.position), routeEnd(poi, guard))) return carryOn(); // after: a failed start clears it
     }
+    carryOn();
     // No navmesh, or no walking route to this POI: nothing to draw, so fly there.
     flying = true;
     const thisTrip = ++trip;
@@ -225,6 +247,14 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   };
   const card = mountPoiCard(app, goTo);
   mountSearchBar(app, (query, limit) => search(query, limit), goTo);
+  // Came through a door on the way to a POI here: carry on to it. Dropped from the URL so a refresh doesn't.
+  const gotoId = params.get('goto');
+  if (gotoId) {
+    params.delete('goto');
+    history.replaceState(null, '', `?${params}`);
+    const goal = bundle.pois.find((poi) => poi.id === gotoId);
+    if (goal) goTo(goal);
+  }
 
   // Seat view (scenes with a seats.json): sit in a chosen seat facing the stage, look around, stand up to walk.
   const sit = (row: number, seat: number): Promise<boolean> => {
@@ -350,7 +380,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     mountScreenTool(viewer, bundle, screenSpec);
     mountPoiEditor(viewer, bundle, (pois) => {
       pins.update(pois);
-      search = createPoiSearch(pois);
+      search = createPoiSearch(pois, linked);
       livePois = pois;
       minimap?.setPois(pois);
     });

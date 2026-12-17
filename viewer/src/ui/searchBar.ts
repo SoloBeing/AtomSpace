@@ -6,7 +6,7 @@ export function mountSearchBar(container: HTMLElement, search: PoiSearch, onSele
   root.className = 'search';
   const input = document.createElement('input');
   input.type = 'search';
-  input.placeholder = 'Search this space';
+  input.placeholder = 'Search this space (Ctrl+K)';
   input.setAttribute('aria-label', 'Search this space');
   const list = document.createElement('ul');
   root.append(input, list);
@@ -44,6 +44,15 @@ export function mountSearchBar(container: HTMLElement, search: PoiSearch, onSele
     onSelect(poi);
   };
 
+  // Ctrl+K (⌘K on a Mac) jumps to the search box from anywhere, freeing the mouse if it's captured.
+  document.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault(); // the browser's own Ctrl+K goes to its address bar
+      if (document.pointerLockElement) document.exitPointerLock();
+      input.focus();
+      input.select();
+    }
+  });
   input.addEventListener('input', () => setResults(search(input.value)));
   input.addEventListener('blur', () => setResults([]));
   input.addEventListener('keydown', (event) => {

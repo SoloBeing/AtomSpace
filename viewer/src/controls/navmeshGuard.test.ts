@@ -79,9 +79,9 @@ describe('NavmeshGuard on a stepped floor', () => {
 });
 
 describe('eye height per room', () => {
-  it('is 1.5 m in the Passage and 1.2 m elsewhere', () => {
+  it('is 1.7 m in the Passage and 1.2 m elsewhere', () => {
     setEyeHeightFor('passage2fix-ma400');
-    expect(EYE_HEIGHT_M).toBe(1.5);
+    expect(EYE_HEIGHT_M).toBe(1.7);
     setEyeHeightFor('img7599');
     expect(EYE_HEIGHT_M).toBe(1.2);
   });

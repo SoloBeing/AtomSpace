@@ -84,6 +84,11 @@ export function thumbnailUrl(world: World): string {
   return `${SCENES_BASE_URL}/${encodeURIComponent(world.scene)}/bundle/thumbnail.jpg`;
 }
 
+/** The photo of doorway `poiId` in `scene`, shown on the way in. */
+export function arrivalPhotoUrl(scene: string, poiId: string): string {
+  return `${SCENES_BASE_URL}/${encodeURIComponent(scene)}/bundle/arrivals/${encodeURIComponent(poiId)}.jpg`;
+}
+
 /** Fetches each world's thumbnail so the carousel opens complete. A missing one doesn't count as a failure. */
 export async function preloadThumbnails(worlds: World[], onProgress: (percent: number) => void): Promise<void> {
   let done = 0;

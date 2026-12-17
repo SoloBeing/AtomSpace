@@ -48,7 +48,7 @@ const ROW_TOUR_MIN_S = 2; // short rows still take long enough to see the stage 
 
 async function start(app: HTMLElement, sceneName: string, params: URLSearchParams) {
   const admin = params.has('admin');
-  const loading = mountLoadingScreen(app, sceneName, params.has('via'));
+  const loading = mountLoadingScreen(app, sceneName, params.has('via'), params.get('arrive'));
   const bundle = await loadScene(sceneName);
   const seatsLoad = loadSeats(bundle.baseUrl); // most scenes have none
   const screenLoad = loadScreen(bundle.baseUrl);

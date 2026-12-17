@@ -64,7 +64,8 @@ function motes(px: number) {
   });
 }
 
-export function mountVortex(container: HTMLElement, imageUrl: string): Vortex {
+/** `imageUrls`: the first that loads is shown through the portal. */
+export function mountVortex(container: HTMLElement, imageUrls: string[]): Vortex {
   const root = document.createElement('div');
   root.className = 'vortex';
   // Layers are 4 portal radii wide; sized once from the screen, so they stay sharp without redrawing.
@@ -76,7 +77,11 @@ export function mountVortex(container: HTMLElement, imageUrl: string): Vortex {
   photo.onload = () => {
     view.style.backgroundImage = `url("${photo.src}")`;
   };
-  photo.src = imageUrl; // a room without a thumbnail shows a dark portal
+  const rest = [...imageUrls];
+  photo.onerror = () => {
+    if (rest.length > 0) photo.src = rest.shift()!;
+  };
+  photo.src = rest.shift() ?? ''; // none load: a dark portal
 
   const glow = document.createElement('div');
   glow.className = 'vortex-glow';

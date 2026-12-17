@@ -1,4 +1,4 @@
-import { loadWorlds, thumbnailUrl } from '../scene/loader';
+import { arrivalPhotoUrl, loadWorlds, thumbnailUrl } from '../scene/loader';
 import { mountVortex } from './portalVortex';
 
 export interface LoadingScreen {
@@ -10,8 +10,14 @@ export interface LoadingScreen {
  * Full-screen title and progress bar, covering the page until `what` has loaded. `throughPortal`
  * gives arriving through a doorway its own look, so it reads as moving on, not starting over:
  * a swirling portal with the next room seen through it, which you rush through once it has loaded.
+ * `arrive` is the doorway you come in by: its photo (bundle/arrivals/<id>.jpg) shows if there is one.
  */
-export function mountLoadingScreen(container: HTMLElement, what = 'scene', throughPortal = false): LoadingScreen {
+export function mountLoadingScreen(
+  container: HTMLElement,
+  what = 'scene',
+  throughPortal = false,
+  arrive: string | null = null,
+): LoadingScreen {
   const root = document.createElement('div');
   root.className = throughPortal ? 'loading portal' : 'loading';
   const title = document.createElement('h1');
@@ -28,7 +34,10 @@ export function mountLoadingScreen(container: HTMLElement, what = 'scene', throu
   status.textContent = `Loading ${what}…`;
   root.append(title, bar, status);
   container.append(root);
-  const vortex = throughPortal ? mountVortex(root, thumbnailUrl({ scene: what, name: what })) : null;
+  const vortex = throughPortal ? mountVortex(root, [
+        ...(arrive ? [arrivalPhotoUrl(what, arrive)] : []),
+        thumbnailUrl({ scene: what, name: what }),
+      ]) : null;
   if (throughPortal) {
     void loadWorlds()
       .then((worlds) => {

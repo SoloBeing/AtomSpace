@@ -7,6 +7,11 @@ const STANDOFF_M = 1.5;
 
 let currentFlight = 0;
 
+/** Stops the flight in progress where it is; its promise resolves on the next frame. */
+export function cancelFlight(): void {
+  currentFlight++;
+}
+
 /**
  * Where to stand to see a POI: poi.view, or a point STANDOFF_M from the POI on the side we're
  * coming from, moved onto the navmesh. Positions are at eye height.

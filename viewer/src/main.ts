@@ -4,6 +4,7 @@ import { mountNavmeshOverlay } from './admin/navmeshOverlay';
 import { mountPoiEditor } from './admin/poiEditor';
 import { mountRouteTool } from './admin/routeTool';
 import { mountScaleTool } from './admin/scaleTool';
+import { mountSeatTool } from './admin/seatTool';
 import { FirstPersonControls, WALK_SPEED_MPS } from './controls/firstPerson';
 import { EYE_HEIGHT_M, NavmeshGuard, toFloor } from './controls/navmeshGuard';
 import { WalkSounds } from './controls/sounds';
@@ -12,10 +13,11 @@ import { walkAlong, yawGap, yawTowards } from './nav/autoWalk';
 import { Directions } from './nav/directions';
 import { Pathfinder, routeLength } from './nav/pathfinder';
 import { createRouteLine } from './nav/routeLine';
-import { flyTo } from './poi/flyTo';
+import { cancelFlight, flyTo } from './poi/flyTo';
 import { createPins } from './poi/pins';
 import { createPoiSearch } from './poi/search';
 import { loadScene, loadWorlds, type Poi, preloadThumbnails, type Vec3 } from './scene/loader';
+import { loadSeats, seatEye } from './scene/seats';
 import { createSplatViewer } from './scene/splatRenderer';
 import { mountControlsHint } from './ui/controlsHint';
 import { mountReticle } from './ui/reticle';
@@ -26,6 +28,7 @@ import { mountPoiCard } from './ui/poiCard';
 import { mountPortalPrompt, portalInReach, portalUrl } from './ui/portal';
 import { formatDistance, mountRouteStatus } from './ui/routeStatus';
 import { mountSearchBar } from './ui/searchBar';
+import { mountSeatPicker, type SeatPicker } from './ui/seatPicker';
 import { createSplash, mountSplashButton } from './ui/splash';
 import { mountWorldCarousel, mountWorldsLink } from './ui/worldCarousel';
 
@@ -42,6 +45,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   const admin = params.has('admin');
   const loading = mountLoadingScreen(app, sceneName, params.has('via'));
   const bundle = await loadScene(sceneName);
+  const seatsLoad = loadSeats(bundle.baseUrl); // most scenes have none
   const guard = bundle.navmesh ? new NavmeshGuard(bundle.navmesh, bundle.floor) : null;
   // Came through a doorway: land at the POI it names (usually the doorway back) instead of the default spawn.
   const arrival = bundle.pois.find((poi) => poi.id === params.get('arrive') && poi.view);
@@ -54,6 +58,20 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     startPosition = guard ? guard.spawnPosition() : new THREE.Vector3();
   }
   const viewer = await createSplatViewer(app, bundle, startPosition, loading.setProgress);
+  // Seat state comes first: the map, search and taps all stand you up, and can be used as soon as they appear.
+  const seats = await seatsLoad;
+  let seated = false;
+  let seatPicker: SeatPicker | null = null;
+  const standUp = () => {
+    if (!seated) return;
+    seated = false;
+    cancelFlight(); // still flying to the seat: stop there, so it doesn't land you in the seat anyway
+    seatPicker?.setSeated(null);
+    const camera = viewer.camera;
+    if (guard) camera.position.copy(guard.nearestPosition(camera.position.x, camera.position.z));
+    const euler = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+    camera.quaternion.setFromEuler(euler.set(0, euler.y, 0)); // keep facing the same way, level gaze
+  };
   if (arrival) faceArrival(viewer.camera, arrival);
   loading.remove();
 
@@ -107,6 +125,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
           nearPoi: (poi) => (guard ? routeEnd(poi, guard) : null),
           walk: (to, poi) => autoWalk(to, poi?.name ?? 'the marked spot'),
           teleport: (to, poi) => {
+            standUp();
             autoPath = null;
             viewer.camera.position.set(to[0], to[1] + EYE_HEIGHT_M, to[2]);
             if (poi) viewer.camera.lookAt(poi.position[0], viewer.camera.position.y, poi.position[2]);
@@ -127,6 +146,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     lookedAway += Math.abs(yaw) + Math.abs(pitch);
   };
   const autoWalk = (to: Vec3, name: string) => {
+    standUp();
     const from = toFloor(viewer.camera.position);
     const path = pathfinder?.findPath(from, to);
     if (!path || !directions) return;
@@ -166,6 +186,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   let flying = false;
   let trip = 0;
   const goTo = (poi: Poi) => {
+    standUp();
     card.hide();
     autoPath = null;
     // With a navmesh, show the way and let the user walk it.
@@ -183,6 +204,31 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   };
   const card = mountPoiCard(app, goTo);
   mountSearchBar(app, (query, limit) => search(query, limit), goTo);
+
+  // Seat view (scenes with a seats.json): sit in a chosen seat facing the stage, look around, stand up to walk.
+  seatPicker = seats
+    ? mountSeatPicker(
+        app,
+        seats,
+        touch,
+        (row, seat) => {
+          card.hide();
+          directions?.stop();
+          autoPath = null;
+          seated = true;
+          seatPicker?.setSeated({ row, seat });
+          const eye = seatEye(seats.rows[row - 1], seat);
+          // flyTo without the navmesh guard: seats are off the walkable floor on purpose.
+          const seatView: Poi = { id: 'seat', name: 'Seat', position: seats.stage, view: { position: eye, target: seats.stage }, source: 'manual' };
+          flying = true;
+          const thisTrip = ++trip;
+          void flyTo(viewer.camera, seatView, null).then(() => {
+            if (thisTrip === trip) flying = false;
+          });
+        },
+        standUp,
+      )
+    : null;
 
   const walkingDistance = (poi: Poi): string => {
     if (!pathfinder || !guard) return '';
@@ -239,6 +285,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     mountNavmeshOverlay(viewer, bundle.navmesh, bundle.floor);
     mountRouteTool(viewer, guard && pathfinder ? { guard, pathfinder } : null);
     mountScaleTool(viewer, bundle);
+    mountSeatTool(viewer, bundle, seats);
     mountPoiEditor(viewer, bundle, (pois) => {
       pins.update(pois);
       search = createPoiSearch(pois);
@@ -251,8 +298,8 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
 
   const bob = new THREE.Vector3(); // head-bob + jump offset currently baked into the camera position
   viewer.onFrame((dt) => {
-    if (flying) {
-      bob.set(0, 0, 0); // flyTo owns the camera; a couple of cm left from the last step don't matter
+    if (flying || seated) {
+      bob.set(0, 0, 0); // flyTo owns the camera (or you're seated); a couple of cm left from the last step don't matter
       controls.stop();
       return;
     }

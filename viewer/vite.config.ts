@@ -3,6 +3,7 @@ import { extname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020';
 import { defineConfig, type Plugin } from 'vite';
+import { parseSeats } from './src/scene/seats';
 
 const SCENES_DIR = fileURLToPath(new URL('../scenes', import.meta.url));
 const POIS_SCHEMA = fileURLToPath(new URL('../schemas/pois.schema.json', import.meta.url));
@@ -36,7 +37,7 @@ function serveSceneBundles(): Plugin {
   };
 }
 
-// Dev only: POST /api/scenes/<name>/pois replaces that scene's bundle/pois.json and nothing else.
+// Dev only: POST /api/scenes/<name>/pois (or /seats) replaces that scene's bundle/pois.json (or seats.json) and nothing else.
 function savePois(): Plugin {
   return {
     name: 'atomspace-save-pois',
@@ -49,13 +50,13 @@ function savePois(): Plugin {
           res.end(message);
         };
 
-        const match = (req.url ?? '').split('?')[0].match(/^\/([A-Za-z0-9_-]+)\/pois$/);
+        const match = (req.url ?? '').split('?')[0].match(/^\/([A-Za-z0-9_-]+)\/(pois|seats)$/);
         if (!match) return fail(404, 'Not found');
         if (req.method !== 'POST') return fail(405, 'Use POST');
         // Other sites can't send this content type to localhost without a preflight, which we never answer.
         if (req.headers['content-type'] !== 'application/json') return fail(415, 'Send application/json');
 
-        const target = resolve(SCENES_DIR, match[1], 'bundle', 'pois.json');
+        const target = resolve(SCENES_DIR, match[1], 'bundle', `${match[2]}.json`);
         try {
           if (!statSync(resolve(target, '..')).isDirectory()) return fail(404, 'Unknown scene');
         } catch {
@@ -78,7 +79,11 @@ function savePois(): Plugin {
           } catch {
             return fail(400, 'Not valid JSON');
           }
-          if (!validate(body)) return fail(400, `Does not match pois.schema.json: ${JSON.stringify(validate.errors)}`);
+          if (match[2] === 'seats') {
+            if (!parseSeats(body)) return fail(400, 'Not a valid seats file');
+          } else if (!validate(body)) {
+            return fail(400, `Does not match pois.schema.json: ${JSON.stringify(validate.errors)}`);
+          }
           writeFileSync(`${target}.tmp`, JSON.stringify(body, null, 2));
           renameSync(`${target}.tmp`, target);
           res.end('Saved');

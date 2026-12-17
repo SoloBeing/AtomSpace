@@ -1429,3 +1429,80 @@ body {
     opacity: 1;
   }
 }
+
+/* Seat view picker: bottom right on desktop (free there); on phones top right, below the worlds link,
+   clear of the touch minimap and buttons in the bottom right. */
+.seat-picker {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  box-sizing: border-box;
+  width: min(240px, calc(100vw - 32px));
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(17, 17, 17, 0.85);
+}
+
+.seat-picker.touch {
+  top: 68px;
+  bottom: auto;
+}
+
+.seat-picker h2 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.seat-picker-choose {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.seat-picker label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+.seat-picker select,
+.seat-picker button {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #444;
+  border-radius: 8px;
+  background: rgba(17, 17, 17, 0.85);
+  color: inherit;
+  font: inherit;
+}
+
+.seat-picker button {
+  grid-column: 1 / -1;
+  cursor: pointer;
+}
+
+.seat-picker button:hover {
+  background: #2d4a66;
+}
+
+.seat-picker select:focus-visible,
+.seat-picker button:focus-visible {
+  outline: 2px solid #7ab8ff;
+  outline-offset: 1px;
+}
+
+.seat-picker p {
+  margin: 0 0 8px;
+}
+
+.seat-picker .seat-picker-hint {
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+
+.seat-picker [hidden] {
+  display: none;
+}

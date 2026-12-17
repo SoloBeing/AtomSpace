@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import { type LinkedRoom, place } from '../scene/linkedRooms';
 import type { Navmesh, Poi, Vec3 } from '../scene/loader';
 
 /** The room seen from above and the floor area it covers, [min_x, min_z, max_x, max_z]. */
@@ -13,6 +14,9 @@ const POI = '#ffd166';
 const DOORWAY = '#7ae582';
 const ROUTE = '#ff8a3d'; // orange stands out against the map's blue walkable floor
 const YOU = '#ffffff';
+const NEXT_ROOM_FLOOR = 'rgba(200, 200, 200, 0.22)'; // a linked room: dimmer than the room you're in
+const NEXT_ROOM_POI = 'rgba(200, 200, 200, 0.85)';
+const NEXT_ROOM_PLAN_ALPHA = 0.45;
 const POI_TAP_PX = 14; // a tap on the map card this close to a place picks the place
 
 /** Maps floor (x, z) to map pixels with (cx, cz) in the middle of a `size` map, north-up (-z is up). */
@@ -166,6 +170,7 @@ export function mountMinimap(
   touch: boolean,
   topview: Topview | null,
   actions: MapCardActions,
+  linked: LinkedRoom[] = [],
 ): Minimap {
   const ratio = window.devicePixelRatio || 1;
   const canvas = document.createElement('canvas');
@@ -179,12 +184,23 @@ export function mountMinimap(
 
   // The whole room, drawn once at map scale onto its own canvas; each frame shows the part around you.
   let [minX, minZ, maxX, maxZ] = topview ? topview.bounds : [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [x, , z] of navmesh.vertices) {
+  const grow = (x: number, z: number) => {
     minX = Math.min(minX, x);
     minZ = Math.min(minZ, z);
     maxX = Math.max(maxX, x);
     maxZ = Math.max(maxZ, z);
-  }
+  };
+  for (const [x, , z] of navmesh.vertices) grow(x, z);
+  // Linked rooms widen the map so they fit beside this one.
+  const linkedOutline = (room: LinkedRoom): [number, number][] => {
+    const pts: [number, number][] = room.navmesh.vertices.map(([x, , z]) => [x, z]);
+    if (room.topview) {
+      const [x0, z0, x1, z1] = room.topview.bounds;
+      pts.push([x0, z0], [x1, z0], [x0, z1], [x1, z1]);
+    }
+    return pts.map(([x, z]) => place(room.placement, x, z));
+  };
+  for (const room of linked) for (const [x, z] of linkedOutline(room)) grow(x, z);
   minX -= MARGIN_M;
   minZ -= MARGIN_M;
   const baseW = (maxX + MARGIN_M - minX) * PX_PER_M;
@@ -196,8 +212,53 @@ export function mountMinimap(
   const plan = new Image(); // drawn under the floor once it arrives; a missing one just leaves it out
 
   let currentPois = pois;
+  const linkedPlans = linked.map((room) => {
+    const image = new Image(); // a missing plan just leaves that room's floor
+    if (room.topview) {
+      image.onload = () => drawBase(currentPois);
+      image.src = room.topview.url;
+    }
+    return image;
+  });
+  /** Linked rooms, dimmed, in their own metres through their placement: under this room, which stays on top. */
+  const paintLinked = (b: CanvasRenderingContext2D, dots: boolean, smooth: boolean) => {
+    linked.forEach((room, i) => {
+      const { cos, sin, tx, tz } = room.placement;
+      b.save();
+      b.transform(PX_PER_M * cos, PX_PER_M * sin, -PX_PER_M * sin, PX_PER_M * cos, (tx - minX) * PX_PER_M, (tz - minZ) * PX_PER_M);
+      const plan = linkedPlans[i];
+      if (room.topview && plan.complete && plan.naturalWidth > 0) {
+        const [x0, z0, x1, z1] = room.topview.bounds;
+        b.globalAlpha = NEXT_ROOM_PLAN_ALPHA;
+        b.imageSmoothingEnabled = smooth;
+        b.drawImage(plan, x0, z0, x1 - x0, z1 - z0);
+        b.globalAlpha = 1;
+      }
+      b.fillStyle = NEXT_ROOM_FLOOR;
+      b.beginPath();
+      for (const { v } of room.navmesh.polygons) {
+        v.forEach((k, j) => {
+          const [x, , z] = room.navmesh.vertices[k];
+          if (j === 0) b.moveTo(x, z);
+          else b.lineTo(x, z);
+        });
+        b.closePath();
+      }
+      b.fill();
+      if (dots) {
+        b.fillStyle = NEXT_ROOM_POI;
+        for (const poi of room.pois) {
+          b.beginPath();
+          b.arc(poi.position[0], poi.position[2], 3 / PX_PER_M, 0, Math.PI * 2);
+          b.fill();
+        }
+      }
+      b.restore();
+    });
+  };
   /** Paints the room in base pixels through b's current transform; the map card paints it at its own size. */
   const paintRoom = (b: CanvasRenderingContext2D, dots: boolean, smooth = false) => {
+    paintLinked(b, dots, smooth);
     if (topview && plan.complete && plan.naturalWidth > 0) {
       const [x0, y0] = toBase(topview.bounds[0], topview.bounds[1]);
       const [x1, y1] = toBase(topview.bounds[2], topview.bounds[3]);
@@ -238,19 +299,38 @@ export function mountMinimap(
   if (topview) {
     plan.onload = () => {
       drawBase(currentPois);
-      card?.setOutline([...planOutline(plan, topview.bounds, toBase), ...poiOutline()]);
+      card?.setOutline([...planOutline(plan, topview.bounds, toBase), ...poiOutline(), ...linkedBase()]);
     };
     plan.src = topview.url;
   }
 
   let path: Vec3[] | null = null;
+  const linkedBase = () => linked.flatMap((room) => linkedOutline(room).map(([x, z]) => toBase(x, z)));
   const poiOutline = () => currentPois.map(({ position: [x, , z] }) => toBase(x, z));
   // Until the plan arrives (or without one), the walkable floor stands in for the room's outline.
-  const outline = [...navmesh.vertices.map(([x, , z]) => toBase(x, z)), ...poiOutline()];
-  card = mountMapCard(container, touch, paintRoom, outline, actions, () => currentPois, (px, py) => [
-    minX + px / PX_PER_M,
-    minZ + py / PX_PER_M,
-  ]);
+  const outline = [...navmesh.vertices.map(([x, , z]) => toBase(x, z)), ...poiOutline(), ...linkedBase()];
+  // Linked rooms' names and places, labelled in grey on the map card (not tappable: routes stay in this room).
+  const linkedLabels = linked.flatMap((room) => {
+    const pts = room.navmesh.vertices.map(([x, , z]) => place(room.placement, x, z));
+    const [cx, cz] = [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+    return [
+      { name: room.name, x: cx, z: cz, room: true },
+      ...room.pois.map((poi) => {
+        const [x, z] = place(room.placement, poi.position[0], poi.position[2]);
+        return { name: poi.name, x, z, room: false };
+      }),
+    ];
+  });
+  card = mountMapCard(
+    container,
+    touch,
+    paintRoom,
+    outline,
+    actions,
+    () => currentPois,
+    (px, py) => [minX + px / PX_PER_M, minZ + py / PX_PER_M],
+    linkedLabels,
+  );
   const mapCard = card;
   canvas.addEventListener('click', () => mapCard.toggle());
   canvas.addEventListener('keydown', (event) => {
@@ -296,6 +376,7 @@ function mountMapCard(
   actions: MapCardActions,
   pois: () => Poi[],
   fromBase: (px: number, py: number) => [number, number],
+  linkedLabels: { name: string; x: number; z: number; room: boolean }[] = [],
 ) {
   const ratio = window.devicePixelRatio || 1;
   let { angle, box } = alignedBox(outline, CARD_MARGIN_M * PX_PER_M);
@@ -313,7 +394,7 @@ function mountMapCard(
       <li><i style="background:${YOU}"></i>You</li>
       <li><i style="background:${POI}"></i>Place</li>
       <li><i style="background:${DOORWAY}"></i>Doorway</li>
-      <li><i style="background:${ROUTE}"></i>Route</li>
+      <li><i style="background:${ROUTE}"></i>Route</li>${linkedLabels.length ? `<li><i style="background:${NEXT_ROOM_POI}"></i>Next room</li>` : ''}
     </ul>
     <p class="map-card-hint"></p>
     <div class="map-card-actions"><button class="walk">Auto-walk</button><button class="teleport">Teleport</button></div>`;
@@ -491,6 +572,24 @@ function mountMapCard(
       ctx.font = '600 11px system-ui, sans-serif';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
+      for (const label of linkedLabels) {
+        const [px, py] = onCard(label.x, label.z);
+        ctx.font = label.room ? '700 14px system-ui, sans-serif' : '600 11px system-ui, sans-serif';
+        const width = ctx.measureText(label.name).width;
+        const lx = label.room ? px - width / 2 : px + 7 + width > cardW ? px - 7 - width : px + 7;
+        if (!label.room) {
+          ctx.fillStyle = NEXT_ROOM_POI;
+          ctx.beginPath();
+          ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)';
+        ctx.lineWidth = 3;
+        ctx.strokeText(label.name, lx, py);
+        ctx.fillStyle = label.room ? '#ddd' : '#bbb';
+        ctx.fillText(label.name, lx, py);
+      }
+      ctx.font = '600 11px system-ui, sans-serif';
       for (const poi of pois()) {
         const [px, py] = onCard(poi.position[0], poi.position[2]);
         ctx.fillStyle = poi.portal ? DOORWAY : POI;

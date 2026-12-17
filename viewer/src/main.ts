@@ -17,6 +17,7 @@ import { cancelFlight, flyTo } from './poi/flyTo';
 import { createPins } from './poi/pins';
 import { createPoiSearch } from './poi/search';
 import { loadScene, loadWorlds, type Poi, preloadThumbnails, type Vec3 } from './scene/loader';
+import { loadLinkedRooms } from './scene/linkedRooms';
 import { loadSeats, seatEye } from './scene/seats';
 import { createSplatViewer } from './scene/splatRenderer';
 import { mountControlsHint } from './ui/controlsHint';
@@ -48,6 +49,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   const loading = mountLoadingScreen(app, sceneName, params.has('via'));
   const bundle = await loadScene(sceneName);
   const seatsLoad = loadSeats(bundle.baseUrl); // most scenes have none
+  const linkedLoad = loadLinkedRooms(sceneName, bundle.pois); // rooms through two or more doors share the map
   const guard = bundle.navmesh ? new NavmeshGuard(bundle.navmesh, bundle.floor) : null;
   // Came through a doorway: land at the POI it names (usually the doorway back) instead of the default spawn.
   const arrival = bundle.pois.find((poi) => poi.id === params.get('arrive') && poi.view);
@@ -61,7 +63,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   }
   const viewer = await createSplatViewer(app, bundle, startPosition, loading.setProgress);
   // Seat state comes first: the map, search and taps all stand you up, and can be used as soon as they appear.
-  const seats = await seatsLoad;
+  const [seats, linked] = await Promise.all([seatsLoad, linkedLoad]);
   let seated = false;
   let seatPicker: SeatPicker | null = null;
   let pendingSeat: { row: number; seat: number } | null = null; // walking there: sit on arrival
@@ -138,6 +140,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
             directions?.update(to); // a route in progress redraws from here
           },
         },
+        linked,
       )
     : null;
   if (minimap) viewer.onFrame(() => minimap.draw(viewer.camera));

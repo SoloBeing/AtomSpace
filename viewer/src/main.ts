@@ -62,6 +62,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   const seats = await seatsLoad;
   let seated = false;
   let seatPicker: SeatPicker | null = null;
+  let pendingSeat: { row: number; seat: number } | null = null; // walking there: sit on arrival
   const standUp = () => {
     if (!seated) return;
     seated = false;
@@ -126,6 +127,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
           walk: (to, poi) => autoWalk(to, poi?.name ?? 'the marked spot'),
           teleport: (to, poi) => {
             standUp();
+            pendingSeat = null;
             autoPath = null;
             viewer.camera.position.set(to[0], to[1] + EYE_HEIGHT_M, to[2]);
             if (poi) viewer.camera.lookAt(poi.position[0], viewer.camera.position.y, poi.position[2]);
@@ -145,15 +147,17 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   controls.onLook = (yaw, pitch) => {
     lookedAway += Math.abs(yaw) + Math.abs(pitch);
   };
-  const autoWalk = (to: Vec3, name: string) => {
+  const autoWalk = (to: Vec3, name: string): boolean => {
     standUp();
+    pendingSeat = null;
     const from = toFloor(viewer.camera.position);
     const path = pathfinder?.findPath(from, to);
-    if (!path || !directions) return;
+    if (!path || !directions) return false;
     destination = name;
     directions.start(from, to);
     autoPath = path;
     lookedAway = 0;
+    return true;
   };
   // Cancelling stops the route, which hides the banner.
   const routeStatus = mountRouteStatus(app, () => directions?.stop());
@@ -173,9 +177,14 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
         },
         (event) => {
           if (event.kind === 'route') routeStatus.route(destination, event.metres);
-          else if (event.kind === 'arrived') routeStatus.arrived(destination);
+          else if (event.kind === 'arrived') {
+            routeStatus.arrived(destination);
+            const seat = pendingSeat;
+            if (seat) sit(seat.row, seat.seat); // walked to the seat: now sit in it
+          }
           else {
             routeStatus.hide();
+            pendingSeat = null;
             autoPath = null;
           }
         },
@@ -187,6 +196,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   let trip = 0;
   const goTo = (poi: Poi) => {
     standUp();
+    pendingSeat = null;
     card.hide();
     autoPath = null;
     // With a navmesh, show the way and let the user walk it.
@@ -206,25 +216,38 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   mountSearchBar(app, (query, limit) => search(query, limit), goTo);
 
   // Seat view (scenes with a seats.json): sit in a chosen seat facing the stage, look around, stand up to walk.
+  const sit = (row: number, seat: number) => {
+    if (!seats) return;
+    pendingSeat = null;
+    card.hide();
+    directions?.stop();
+    autoPath = null;
+    seated = true;
+    seatPicker?.setSeated({ row, seat });
+    const eye = seatEye(seats.rows[row - 1], seat);
+    // flyTo without the navmesh guard: seats are off the walkable floor on purpose.
+    const seatView: Poi = { id: 'seat', name: 'Seat', position: seats.stage, view: { position: eye, target: seats.stage }, source: 'manual' };
+    flying = true;
+    const thisTrip = ++trip;
+    void flyTo(viewer.camera, seatView, null).then(() => {
+      if (thisTrip === trip) flying = false;
+    });
+  };
   seatPicker = seats
     ? mountSeatPicker(
         app,
         seats,
         touch,
-        (row, seat) => {
-          card.hide();
-          directions?.stop();
-          autoPath = null;
-          seated = true;
-          seatPicker?.setSeated({ row, seat });
-          const eye = seatEye(seats.rows[row - 1], seat);
-          // flyTo without the navmesh guard: seats are off the walkable floor on purpose.
-          const seatView: Poi = { id: 'seat', name: 'Seat', position: seats.stage, view: { position: eye, target: seats.stage }, source: 'manual' };
-          flying = true;
-          const thisTrip = ++trip;
-          void flyTo(viewer.camera, seatView, null).then(() => {
-            if (thisTrip === trip) flying = false;
-          });
+        (row, seat, walk) => {
+          if (walk && guard) {
+            // Walk to the walkable spot nearest the seat (the aisle or legroom beside it), then sit.
+            const [x, , z] = seatEye(seats.rows[row - 1], seat);
+            if (autoWalk(toFloor(guard.nearestPosition(x, z)), `Row ${row}, Seat ${seat}`)) {
+              pendingSeat = { row, seat };
+              return;
+            }
+          }
+          sit(row, seat); // View now, or no walking route from here
         },
         standUp,
       )

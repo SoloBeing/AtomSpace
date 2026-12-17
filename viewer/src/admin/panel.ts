@@ -4,6 +4,17 @@ export function adminPanel(title: string): HTMLElement {
   if (!column) {
     column = document.createElement('div');
     column.className = 'admin';
+    // Collapses the column to this one button, so whatever is under it (the seat picker) can be reached.
+    const toggle = document.createElement('button');
+    toggle.className = 'admin-toggle';
+    toggle.textContent = 'Hide admin panels';
+    toggle.setAttribute('aria-expanded', 'true');
+    toggle.addEventListener('click', () => {
+      const collapsed = column!.classList.toggle('collapsed');
+      toggle.textContent = collapsed ? 'Show admin panels' : 'Hide admin panels';
+      toggle.setAttribute('aria-expanded', String(!collapsed));
+    });
+    column.append(toggle);
     document.getElementById('app')!.append(column);
   }
   const panel = document.createElement('section');

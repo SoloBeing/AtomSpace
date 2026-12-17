@@ -5,12 +5,12 @@ export interface SeatPicker {
   setSeated(seat: { row: number; seat: number } | null): void;
 }
 
-/** "Seat view": choose a row and a seat, then View to sit there facing the stage; Stand up to walk again. */
+/** "Seat view": choose a row and a seat, then walk there or view it now, seated facing the stage; Stand up to walk again. */
 export function mountSeatPicker(
   container: HTMLElement,
   seats: Seats,
   touch: boolean,
-  onView: (row: number, seat: number) => void,
+  onView: (row: number, seat: number, walk: boolean) => void,
   onStandUp: () => void,
 ): SeatPicker {
   const box = document.createElement('section');
@@ -43,11 +43,14 @@ export function mountSeatPicker(
   };
   fillSeats();
   rowSelect.addEventListener('change', fillSeats);
-  const view = document.createElement('button');
-  view.type = 'button';
-  view.textContent = 'View';
-  view.addEventListener('click', () => onView(Number(rowSelect.value), Number(seatSelect.value)));
-  choose.append(field('Row', rowSelect), field('Seat', seatSelect), view);
+  const button = (text: string, walk: boolean) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = text;
+    b.addEventListener('click', () => onView(Number(rowSelect.value), Number(seatSelect.value), walk));
+    return b;
+  };
+  choose.append(field('Row', rowSelect), field('Seat', seatSelect), button('Walk there', true), button('View now', false));
 
   const sitting = document.createElement('div');
   sitting.className = 'seat-picker-sitting';

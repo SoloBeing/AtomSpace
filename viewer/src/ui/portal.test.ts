@@ -44,5 +44,6 @@ describe('routing on through a doorway', () => {
     expect(portalUrl(a, new URLSearchParams('scene=img7599'), 'elevator-1')).toBe(
       '?scene=passage&via=1&arrive=exit-1&goto=elevator-1',
     );
+    expect(portalUrl(a, new URLSearchParams(), 'elevator-1', true)).toBe('?scene=passage&via=1&arrive=exit-1&goto=elevator-1&walk=1');
   });
 });

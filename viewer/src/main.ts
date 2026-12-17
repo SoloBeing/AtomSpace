@@ -117,9 +117,11 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   const pins = createPins(viewer.scene, bundle.pois);
   let livePois = bundle.pois; // the admin POI editor can add doorways while you walk
   // A POI in a linked room we're routing to: its door is on this room's route, and going through carries it on.
-  let onward: { scene: string; id: string } | null = null;
+  let onward: { scene: string; id: string; walk?: boolean } | null = null; // walk: Auto-walk was pressed, keep walking there
   const portalPrompt = mountPortalPrompt(app, touch, (poi) =>
-    location.assign(portalUrl(poi, params, onward?.scene === poi.portal!.scene ? onward.id : undefined)),
+    location.assign(
+      onward?.scene === poi.portal!.scene ? portalUrl(poi, params, onward.id, onward.walk) : portalUrl(poi, params),
+    ),
   );
   let search = createPoiSearch(bundle.pois, linked);
   const pathfinder = bundle.navmesh ? new Pathfinder(bundle.navmesh, bundle.floor) : null;
@@ -181,9 +183,13 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   };
   // Where the search's route goes (for a linked room: its door), so the banner can walk or jump you there.
   let routeTarget: { to: Vec3; poi: Poi; label: string } | null = null;
+  const walkRoute = () => routeTarget && autoWalk(routeTarget.to, routeTarget.label);
   // Cancelling stops the route, which hides the banner.
   const routeStatus = mountRouteStatus(app, () => directions?.stop(), {
-    walk: () => routeTarget && autoWalk(routeTarget.to, routeTarget.label),
+    walk: () => {
+      walkRoute();
+      if (onward) onward.walk = true;
+    },
     teleport: () => routeTarget && teleportTo(routeTarget.to, routeTarget.poi),
   });
   let destination = '';
@@ -267,10 +273,13 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   // Came through a door on the way to a POI here: carry on to it. Dropped from the URL so a refresh doesn't.
   const gotoId = params.get('goto');
   if (gotoId) {
+    const walk = params.has('walk'); // came by Auto-walk: keep walking
     params.delete('goto');
+    params.delete('walk');
     history.replaceState(null, '', `?${params}`);
     const goal = bundle.pois.find((poi) => poi.id === gotoId);
     if (goal) goTo(goal);
+    if (goal && walk) walkRoute();
   }
 
   // Seat view (scenes with a seats.json): sit in a chosen seat facing the stage, look around, stand up to walk.

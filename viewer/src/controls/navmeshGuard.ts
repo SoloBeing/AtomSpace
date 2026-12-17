@@ -4,7 +4,7 @@ import type { Navmesh, Vec3 } from '../scene/loader';
 
 const DEFAULT_EYE_HEIGHT_M = 1.2;
 // shortcut: per-room eye heights live here, not in the bundle (the Passage files must stay as packaged); move to manifest.json if more rooms need one.
-const EYE_HEIGHT_BY_SCENE: Record<string, number> = { 'passage2fix-ma400': 1.7 };
+const EYE_HEIGHT_BY_SCENE: Record<string, number> = { 'passage2fix-ma400': 1.5, img7599: 1.4 };
 
 /** Standing eye height above the floor; set once per room by setEyeHeightFor before anything moves. */
 export let EYE_HEIGHT_M = DEFAULT_EYE_HEIGHT_M;

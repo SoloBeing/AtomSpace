@@ -1602,12 +1602,13 @@ body {
   background: #489d31;
 }
 
+/* Greyed out and flat (no bevel, no drop shadow), so it doesn't read as a stone button you can press. */
 .ar-intro-start[aria-disabled='true'] {
-  background: var(--mc-stone);
-  box-shadow:
-    inset 2px 2px 0 var(--mc-stone-hi),
-    inset -2px -2px 0 var(--mc-stone-lo);
-  text-shadow: 2px 2px 0 #262626;
+  border-color: #3a3a3a;
+  background: #3b3b3b;
+  box-shadow: none;
+  color: #8a8a8a;
+  text-shadow: none;
   pointer-events: none;
 }
 

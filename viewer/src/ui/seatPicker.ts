@@ -11,6 +11,7 @@ export function mountSeatPicker(
   seats: Seats,
   touch: boolean,
   onView: (row: number, seat: number, walk: boolean) => void,
+  onTour: (row: number) => void,
   onStandUp: () => void,
 ): SeatPicker {
   const box = document.createElement('section');
@@ -50,7 +51,12 @@ export function mountSeatPicker(
     b.addEventListener('click', () => onView(Number(rowSelect.value), Number(seatSelect.value), walk));
     return b;
   };
-  choose.append(field('Row', rowSelect), field('Seat', seatSelect), button('Walk there', true), button('View now', false));
+  const tour = document.createElement('button');
+  tour.type = 'button';
+  tour.textContent = 'View row angles';
+  tour.title = 'Glide from seat 1 to the last seat of this row, seated, facing the stage';
+  tour.addEventListener('click', () => onTour(Number(rowSelect.value)));
+  choose.append(field('Row', rowSelect), field('Seat', seatSelect), button('Walk there', true), button('View now', false), tour);
 
   const sitting = document.createElement('div');
   sitting.className = 'seat-picker-sitting';

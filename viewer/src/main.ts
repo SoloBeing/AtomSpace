@@ -40,6 +40,8 @@ const TAP_SLOP_PX = 10; // a touch that moves further than this was a drag (look
 const TAP_MS = 400;
 const TAP_FLOOR_M = 0.75; // a tapped splat point this close (sideways) to walkable floor counts as on it...
 const TAP_FLOOR_RISE_M = 0.3; // ...if it's no higher than this above it: not a desk top or a wall
+const ROW_TOUR_MPS = 0.6; // row angle views glide along the row at a slow walk
+const ROW_TOUR_MIN_S = 4; // short rows still take long enough to see the stage turn
 
 async function start(app: HTMLElement, sceneName: string, params: URLSearchParams) {
   const admin = params.has('admin');
@@ -216,8 +218,8 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   mountSearchBar(app, (query, limit) => search(query, limit), goTo);
 
   // Seat view (scenes with a seats.json): sit in a chosen seat facing the stage, look around, stand up to walk.
-  const sit = (row: number, seat: number) => {
-    if (!seats) return;
+  const sit = (row: number, seat: number): Promise<boolean> => {
+    if (!seats) return Promise.resolve(false);
     pendingSeat = null;
     card.hide();
     directions?.stop();
@@ -229,9 +231,33 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     const seatView: Poi = { id: 'seat', name: 'Seat', position: seats.stage, view: { position: eye, target: seats.stage }, source: 'manual' };
     flying = true;
     const thisTrip = ++trip;
-    void flyTo(viewer.camera, seatView, null).then(() => {
-      if (thisTrip === trip) flying = false;
+    return flyTo(viewer.camera, seatView, null).then(() => {
+      if (thisTrip !== trip) return false;
+      flying = false;
+      return seated;
     });
+  };
+  // Row angle views: sit in seat 1, then glide along the row to the last seat facing the stage, still seated.
+  // Standing up, another seat or any trip stops it; it ends seated in the last seat.
+  const tourRow = async (row: number) => {
+    if (!seats || !(await sit(row, 1))) return;
+    const r = seats.rows[row - 1];
+    const from = new THREE.Vector3(...seatEye(r, 1));
+    const to = new THREE.Vector3(...seatEye(r, r.seats));
+    const stage = new THREE.Vector3(...seats.stage);
+    const durationMs = Math.max(ROW_TOUR_MIN_S, from.distanceTo(to) / ROW_TOUR_MPS) * 1000;
+    const thisTrip = trip;
+    const start = performance.now();
+    const step = (now: number) => {
+      if (thisTrip !== trip || !seated) return;
+      const t = Math.min((now - start) / durationMs, 1);
+      viewer.camera.position.lerpVectors(from, to, THREE.MathUtils.smootherstep(t, 0, 1));
+      viewer.camera.lookAt(stage);
+      const k = r.seats > 1 ? (viewer.camera.position.distanceTo(from) / from.distanceTo(to)) * (r.seats - 1) : 0;
+      seatPicker?.setSeated({ row, seat: Math.round(k) + 1 });
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   };
   seatPicker = seats
     ? mountSeatPicker(
@@ -247,8 +273,9 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
               return;
             }
           }
-          sit(row, seat); // View now, or no walking route from here
+          void sit(row, seat); // View now, or no walking route from here
         },
+        (row) => void tourRow(row),
         standUp,
       )
     : null;

@@ -1,4 +1,5 @@
 import { thumbnailUrl, type World } from '../scene/loader';
+import { openArIntro } from './arIntro';
 
 /** The index of the value closest to target. */
 export function nearestIndex(values: number[], target: number): number {
@@ -32,6 +33,23 @@ function createCard(world: World): HTMLAnchorElement {
   name.textContent = world.name;
   card.append(image, meta);
   return card;
+}
+
+/** The card, plus an AR button beside it (a button can't sit inside the card's link) for rooms with AR. */
+function createSlot(world: World, card: HTMLAnchorElement, container: HTMLElement): HTMLDivElement {
+  const slot = document.createElement('div');
+  slot.className = 'world-slot';
+  slot.append(card);
+  if (world.ar) {
+    const ar = document.createElement('button');
+    ar.type = 'button';
+    ar.className = 'world-ar';
+    ar.textContent = 'AR';
+    ar.setAttribute('aria-label', `AR navigation in ${world.name}`);
+    ar.addEventListener('click', () => openArIntro(container, world));
+    slot.append(ar);
+  }
+  return slot;
 }
 
 function createArrow(label: string, symbol: string, onClick: () => void): HTMLButtonElement {
@@ -78,7 +96,8 @@ export function mountWorldCarousel(container: HTMLElement, worlds: World[]): voi
   const track = document.createElement('div');
   track.className = 'worlds-track';
   const cards = worlds.map(createCard);
-  track.append(...cards);
+  const slots = worlds.map((world, i) => createSlot(world, cards[i], container));
+  track.append(...slots);
 
   const counter = document.createElement('span');
   counter.className = 'worlds-counter';
@@ -146,7 +165,7 @@ export function mountWorldCarousel(container: HTMLElement, worlds: World[]): voi
 
   track.addEventListener('scroll', () => {
     if (performance.now() < settlingUntil) return;
-    const centers = cards.map((card) => card.offsetTop + card.offsetHeight / 2);
+    const centers = slots.map((slot) => slot.offsetTop + slot.offsetHeight / 2); // slots are the track's children
     setActive(nearestIndex(centers, track.scrollTop + track.clientHeight / 2));
   });
   root.addEventListener('keydown', (event) => {

@@ -426,20 +426,20 @@ body {
   }
 
   /* Up/down beside the card's left edge, stacked at its middle, so they don't cover cards scrolling by. */
-  #app .worlds-carousel button {
+  #app .worlds-carousel > button {
     left: calc(50% - min(560px, 82vw, 95cqh) / 2 - 12px); /* same width as --card-w */
     transform: translateX(-100%);
   }
 
-  #app .worlds-carousel button:active {
+  #app .worlds-carousel > button:active {
     transform: translate(-100%, 2px);
   }
 
-  #app .worlds-carousel button:first-child {
+  #app .worlds-carousel > button:first-child {
     top: calc(50% - 52px);
   }
 
-  #app .worlds-carousel button:last-child {
+  #app .worlds-carousel > button:last-child {
     top: calc(50% + 8px);
     bottom: auto;
   }
@@ -497,7 +497,7 @@ body {
 .world-card:focus-visible,
 .worlds-link:focus-visible,
 .worlds-dots button:focus-visible,
-.worlds-carousel button:focus-visible {
+.worlds-carousel > button:focus-visible {
   outline: 3px solid #ffff55;
   outline-offset: 2px;
 }
@@ -568,7 +568,7 @@ body {
   background: #489d31;
 }
 
-.worlds-carousel button {
+.worlds-carousel > button {
   position: absolute;
   left: 50%;
   z-index: 2;
@@ -597,7 +597,7 @@ body {
     transform 0.08s ease;
 }
 
-.worlds-carousel button:hover {
+.worlds-carousel > button:hover {
   background: #7c8d77;
   box-shadow:
     inset 3px 3px 0 #b8d8ae,
@@ -605,22 +605,22 @@ body {
     0 4px 0 rgba(0, 0, 0, 0.55);
 }
 
-.worlds-carousel button:active {
+.worlds-carousel > button:active {
   transform: translate(-50%, 2px);
   box-shadow:
     inset 3px 3px 0 var(--mc-stone-lo),
     inset -3px -3px 0 var(--mc-stone-hi);
 }
 
-.worlds-carousel button:first-child {
+.worlds-carousel > button:first-child {
   top: 10px;
 }
 
-.worlds-carousel button:last-child {
+.worlds-carousel > button:last-child {
   bottom: 10px;
 }
 
-.worlds-carousel button:disabled {
+.worlds-carousel > button:disabled {
   visibility: hidden;
 }
 
@@ -689,7 +689,7 @@ body {
   .world-card,
   .world-card img,
   .world-card-cta,
-  .worlds-carousel button,
+  .worlds-carousel > button,
   .worlds-dots button::after {
     transition: none;
   }
@@ -1515,4 +1515,133 @@ body {
 
 .seat-picker .screen-sound {
   margin-bottom: 8px;
+}
+
+/* AR navigation: a button on the cards of rooms with AR, and its intro (in the splash's look). */
+.world-slot {
+  position: relative; /* the AR button sits in the card's corner */
+  flex: none;
+}
+
+.world-slot > .world-card {
+  display: block; /* a link is inline, and no longer a flex item that would make it a block */
+}
+
+.world-ar {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  min-width: 48px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 2px solid #000;
+  border-radius: 0;
+  background: #1d4ed8;
+  box-shadow:
+    inset 2px 2px 0 #6b8ff0,
+    inset -2px -2px 0 #12307f,
+    0 4px 0 rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-family: var(--mc-font);
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-shadow: 2px 2px 0 #0b1d4d;
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity 0.25s ease;
+}
+
+.world-slot:has(.world-card.active) .world-ar,
+.world-slot:hover .world-ar {
+  opacity: 1;
+}
+
+.world-ar:hover {
+  background: #2f62e6;
+}
+
+.world-ar:focus-visible {
+  outline: 3px solid #ffff55;
+  outline-offset: 2px;
+}
+
+.ar-intro ol {
+  margin: 0 0 14px;
+  padding-left: 22px;
+  line-height: 1.5;
+}
+
+.ar-intro-note {
+  margin: 0 0 18px;
+  color: #bdbdbd;
+  text-align: center;
+}
+
+.ar-intro-start {
+  display: block;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 10px 28px;
+  border: 2px solid #000;
+  background: var(--mc-green);
+  box-shadow:
+    inset 2px 2px 0 var(--mc-green-hi),
+    inset -2px -2px 0 var(--mc-green-lo),
+    0 4px 0 rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.9rem;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  text-transform: uppercase;
+  text-shadow: 2px 2px 0 #1b3d0f;
+}
+
+.ar-intro-start:hover {
+  background: #489d31;
+}
+
+.ar-intro-start[aria-disabled='true'] {
+  background: var(--mc-stone);
+  box-shadow:
+    inset 2px 2px 0 var(--mc-stone-hi),
+    inset -2px -2px 0 var(--mc-stone-lo);
+  text-shadow: 2px 2px 0 #262626;
+  pointer-events: none;
+}
+
+.ar-intro-start:focus-visible {
+  outline: 3px solid #ffff55;
+  outline-offset: 2px;
+}
+
+.splash.ar-intro h2 {
+  padding: 0 36px; /* clear of the close button */
+}
+
+.splash .ar-intro-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  background: var(--mc-stone);
+  box-shadow:
+    inset 2px 2px 0 var(--mc-stone-hi),
+    inset -2px -2px 0 var(--mc-stone-lo);
+  font-size: 1.3rem;
+  text-shadow: 2px 2px 0 #262626;
+}
+
+.splash .ar-intro-close:hover {
+  background: #7c8d77;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .world-ar {
+    transition: none;
+  }
 }

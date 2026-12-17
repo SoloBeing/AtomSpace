@@ -99,4 +99,7 @@ function savePois(): Plugin {
 
 export default defineConfig({
   plugins: [serveSceneBundles(), savePois()],
+  // The AR page ships beside the viewer, so the room cards' AR button can open it on the live site.
+  // es2022: the AR page loads its room with top-level await.
+  build: { target: 'es2022', rollupOptions: { input: ['index.html', 'ar-test.html'] } },
 });

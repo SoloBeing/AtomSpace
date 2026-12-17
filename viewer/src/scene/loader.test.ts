@@ -15,6 +15,12 @@ describe('parseWorlds', () => {
     expect(() => parseWorlds('<!doctype html>')).toThrow();
   });
 
+  it('keeps the AR flag and refuses one that is not true or false', () => {
+    const worlds = [{ scene: 'passage', name: 'Passage', ar: true }, { scene: 'lab', name: 'Lab' }];
+    expect(parseWorlds({ worlds })).toEqual(worlds);
+    expect(() => parseWorlds({ worlds: [{ scene: 'lab', name: 'Lab', ar: 'yes' }] })).toThrow();
+  });
+
   it('refuses a scene name that the scene server would not accept', () => {
     expect(() => parseWorlds({ worlds: [{ scene: '../secret', name: 'x' }] })).toThrow();
   });

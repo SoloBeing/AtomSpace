@@ -55,6 +55,8 @@ export interface SceneBundle {
 export interface World {
   scene: string;
   name: string;
+  /** The room has a working AR navigation page; its card then offers it. */
+  ar?: boolean;
 }
 
 const SCENES_BASE_URL = import.meta.env.VITE_SCENES_BASE_URL ?? '/scenes';
@@ -69,7 +71,8 @@ export function parseWorlds(data: unknown): World[] {
   const worlds = (data as { worlds?: unknown } | null)?.worlds;
   if (!Array.isArray(worlds) || worlds.length === 0) throw new Error('worlds.json lists no worlds');
   for (const world of worlds as Partial<World>[]) {
-    if (typeof world.name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(world.scene ?? '')) {
+    const badAr = world.ar !== undefined && typeof world.ar !== 'boolean';
+    if (typeof world.name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(world.scene ?? '') || badAr) {
       throw new Error(`Bad entry in worlds.json: ${JSON.stringify(world)}`);
     }
   }

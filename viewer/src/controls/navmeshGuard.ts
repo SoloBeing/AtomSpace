@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { FloorHeights } from '../nav/floorHeights';
 import type { Navmesh, Vec3 } from '../scene/loader';
 
-export const EYE_HEIGHT_M = 1.5;
+export const EYE_HEIGHT_M = 1.2;
 
 /** The floor point under an eye-height camera position: routes and the navmesh work on the floor. */
 export const toFloor = (eye: THREE.Vector3): Vec3 => [eye.x, eye.y - EYE_HEIGHT_M, eye.z];

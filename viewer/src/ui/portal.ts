@@ -31,6 +31,8 @@ export function portalInReach(pois: Poi[], x: number, z: number): Poi | null {
 export interface PortalPrompt {
   /** Shows the prompt for `poi`, or hides it when null. Cheap to call every frame. */
   offer(poi: Poi | null): void;
+  /** Goes through `poi`'s doorway now, as if you'd pressed E there. */
+  enter(poi: Poi): void;
 }
 
 /**
@@ -66,6 +68,10 @@ export function mountPortalPrompt(container: HTMLElement, touch: boolean, onEnte
       current = poi;
       button.hidden = !poi;
       if (poi) button.textContent = `${touch ? 'Tap' : 'Press E'} to enter: ${poi.name}`;
+    },
+    enter(poi) {
+      current = poi;
+      enter();
     },
   };
 }

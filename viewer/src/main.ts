@@ -206,6 +206,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
             routeStatus.arrived(destination);
             const seat = pendingSeat;
             if (seat) sit(seat.row, seat.seat); // walked to the seat: now sit in it
+            if (onward && routeTarget) portalPrompt.enter(routeTarget.poi); // at the door to the goal's room: go through
           }
           else {
             routeStatus.hide();

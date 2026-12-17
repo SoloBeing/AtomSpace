@@ -3,6 +3,7 @@ import { extname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020';
 import { defineConfig, type Plugin } from 'vite';
+import { parseScreen } from './src/scene/screen';
 import { parseSeats } from './src/scene/seats';
 
 const SCENES_DIR = fileURLToPath(new URL('../scenes', import.meta.url));
@@ -11,6 +12,7 @@ const MAX_POIS_BYTES = 1024 * 1024;
 const CONTENT_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.json': 'application/json',
+  '.mp4': 'video/mp4',
   '.splat': 'application/octet-stream',
 };
 
@@ -37,7 +39,7 @@ function serveSceneBundles(): Plugin {
   };
 }
 
-// Dev only: POST /api/scenes/<name>/pois (or /seats) replaces that scene's bundle/pois.json (or seats.json) and nothing else.
+// Dev only: POST /api/scenes/<name>/pois (or /seats, /screen) replaces that scene's bundle/pois.json (or seats.json, screen.json) and nothing else.
 function savePois(): Plugin {
   return {
     name: 'atomspace-save-pois',
@@ -50,7 +52,7 @@ function savePois(): Plugin {
           res.end(message);
         };
 
-        const match = (req.url ?? '').split('?')[0].match(/^\/([A-Za-z0-9_-]+)\/(pois|seats)$/);
+        const match = (req.url ?? '').split('?')[0].match(/^\/([A-Za-z0-9_-]+)\/(pois|seats|screen)$/);
         if (!match) return fail(404, 'Not found');
         if (req.method !== 'POST') return fail(405, 'Use POST');
         // Other sites can't send this content type to localhost without a preflight, which we never answer.
@@ -81,6 +83,8 @@ function savePois(): Plugin {
           }
           if (match[2] === 'seats') {
             if (!parseSeats(body)) return fail(400, 'Not a valid seats file');
+          } else if (match[2] === 'screen') {
+            if (!parseScreen(body)) return fail(400, 'Not a valid screen file');
           } else if (!validate(body)) {
             return fail(400, `Does not match pois.schema.json: ${JSON.stringify(validate.errors)}`);
           }

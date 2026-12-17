@@ -4,6 +4,7 @@ import { mountNavmeshOverlay } from './admin/navmeshOverlay';
 import { mountPoiEditor } from './admin/poiEditor';
 import { mountRouteTool } from './admin/routeTool';
 import { mountScaleTool } from './admin/scaleTool';
+import { mountScreenTool } from './admin/screenTool';
 import { mountSeatTool } from './admin/seatTool';
 import { FirstPersonControls, WALK_SPEED_MPS } from './controls/firstPerson';
 import { EYE_HEIGHT_M, NavmeshGuard, toFloor } from './controls/navmeshGuard';
@@ -18,6 +19,7 @@ import { createPins } from './poi/pins';
 import { createPoiSearch } from './poi/search';
 import { loadScene, loadWorlds, type Poi, preloadThumbnails, type Vec3 } from './scene/loader';
 import { loadLinkedRooms } from './scene/linkedRooms';
+import { createScreen, loadScreen, type Screen } from './scene/screen';
 import { loadSeats, seatEye } from './scene/seats';
 import { createSplatViewer } from './scene/splatRenderer';
 import { mountControlsHint } from './ui/controlsHint';
@@ -49,6 +51,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   const loading = mountLoadingScreen(app, sceneName, params.has('via'));
   const bundle = await loadScene(sceneName);
   const seatsLoad = loadSeats(bundle.baseUrl); // most scenes have none
+  const screenLoad = loadScreen(bundle.baseUrl);
   const linkedLoad = loadLinkedRooms(sceneName, bundle.pois); // rooms through two or more doors share the map
   const guard = bundle.navmesh ? new NavmeshGuard(bundle.navmesh, bundle.floor) : null;
   // Came through a doorway: land at the POI it names (usually the doorway back) instead of the default spawn.
@@ -63,13 +66,15 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
   }
   const viewer = await createSplatViewer(app, bundle, startPosition, loading.setProgress);
   // Seat state comes first: the map, search and taps all stand you up, and can be used as soon as they appear.
-  const [seats, linked] = await Promise.all([seatsLoad, linkedLoad]);
+  const [seats, linked, screenSpec] = await Promise.all([seatsLoad, linkedLoad, screenLoad]);
+  let screen: Screen | null = null; // the screen video, shown only while seated
   let seated = false;
   let seatPicker: SeatPicker | null = null;
   let pendingSeat: { row: number; seat: number } | null = null; // walking there: sit on arrival
   const standUp = () => {
     if (!seated) return;
     seated = false;
+    screen?.hide();
     cancelFlight(); // still flying to the seat: stop there, so it doesn't land you in the seat anyway
     seatPicker?.setSeated(null);
     const camera = viewer.camera;
@@ -229,6 +234,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     autoPath = null;
     seated = true;
     seatPicker?.setSeated({ row, seat });
+    screen?.show(); // here, in the click that sat you down, so the browser allows sound
     const eye = seatEye(seats.rows[row - 1], seat);
     // flyTo without the navmesh guard: seats are off the walkable floor on purpose.
     const seatView: Poi = { id: 'seat', name: 'Seat', position: seats.stage, view: { position: eye, target: seats.stage }, source: 'manual' };
@@ -282,6 +288,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
         standUp,
       )
     : null;
+  if (seatPicker && screenSpec) screen = createScreen(viewer.scene, screenSpec, bundle.baseUrl, seatPicker.sittingSlot);
 
   const walkingDistance = (poi: Poi): string => {
     if (!pathfinder || !guard) return '';
@@ -339,6 +346,7 @@ async function start(app: HTMLElement, sceneName: string, params: URLSearchParam
     mountRouteTool(viewer, guard && pathfinder ? { guard, pathfinder } : null);
     mountScaleTool(viewer, bundle);
     mountSeatTool(viewer, bundle, seats);
+    mountScreenTool(viewer, bundle, screenSpec);
     mountPoiEditor(viewer, bundle, (pois) => {
       pins.update(pois);
       search = createPoiSearch(pois);

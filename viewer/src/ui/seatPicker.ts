@@ -3,6 +3,8 @@ import type { Seats } from '../scene/seats';
 export interface SeatPicker {
   /** Shows "Row r, Seat s" with a Stand up button, or the picker again when null. */
   setSeated(seat: { row: number; seat: number } | null): void;
+  /** Shown only while seated: extra controls go here (the screen's sound button). */
+  readonly sittingSlot: HTMLElement;
 }
 
 /** "Seat view": choose a row and a seat, then walk there or view it now, seated facing the stage; Stand up to walk again. */
@@ -69,12 +71,14 @@ export function mountSeatPicker(
   const hint = document.createElement('p');
   hint.className = 'seat-picker-hint';
   hint.textContent = touch ? 'Drag to look around' : 'Look around with the mouse';
-  sitting.append(where, hint, stand);
+  const slot = document.createElement('div');
+  sitting.append(where, hint, slot, stand);
 
   box.append(title, choose, sitting);
   container.append(box);
 
   return {
+    sittingSlot: slot,
     setSeated(seat) {
       choose.hidden = !!seat;
       sitting.hidden = !seat;

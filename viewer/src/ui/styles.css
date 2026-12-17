@@ -1510,3 +1510,7 @@ body {
 .admin.collapsed section {
   display: none;
 }
+
+.seat-picker .screen-sound {
+  margin-bottom: 8px;
+}

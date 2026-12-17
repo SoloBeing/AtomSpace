@@ -6,27 +6,59 @@
     <title>AtomSpace AR test</title>
     <style>
       body { margin: 0; font: 16px system-ui, sans-serif; background: #111; color: #eee; }
-      #setup { padding: 16px; display: grid; gap: 12px; }
-      select, button { font-size: 18px; padding: 10px; }
-      #overlay { position: fixed; inset: auto 0 0 0; padding: 12px; display: none; gap: 8px; flex-direction: column; }
-      #overlay button { background: #2a7; color: #fff; border: 0; border-radius: 8px; }
+      #setup { padding: 16px; display: grid; gap: 12px; max-width: 480px; }
+      button { font-size: 18px; padding: 10px; border: 0; border-radius: 8px; background: #2a7; color: #fff; }
+      button.quiet { background: #444; }
+      .pick { position: relative; }
+      .pick label { display: grid; gap: 4px; }
+      .pick input { font-size: 18px; padding: 10px; border-radius: 8px; border: 1px solid #666; background: #222; color: #eee; }
+      .pick ul { position: absolute; z-index: 2; left: 0; right: 0; margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow-y: auto; background: #222; border-radius: 0 0 8px 8px; }
+      .pick li { padding: 12px; border-top: 1px solid #333; }
+      .plan { justify-self: center; border-radius: 8px; background: #000; }
+      .legend { font-size: 14px; color: #aaa; }
+      #warn { color: #f88; }
+      #overlay { position: fixed; inset: 0; display: none; flex-direction: column; justify-content: space-between; padding: 12px; gap: 8px; pointer-events: none; }
+      #overlay > * { pointer-events: auto; }
+      #top { display: flex; gap: 8px; align-items: flex-start; }
+      #top .pick { flex: 1; }
+      #arPlan { width: 120px; }
+      #bottom { display: flex; flex-direction: column; gap: 8px; }
+      #photo { display: none; align-self: center; max-width: 60vw; max-height: 25vh; border-radius: 8px; border: 2px solid #5cf082; }
       #info { background: rgba(0,0,0,.7); padding: 12px; border-radius: 8px; font-size: 20px; text-align: center; white-space: pre-line; }
-      #arrow { display: none; align-self: center; font-size: 72px; line-height: 1; color: #5cf082; text-shadow: 0 0 8px #000; }
+      #arrow { display: none; align-self: center; font-size: 96px; line-height: 1; color: #5cf082; text-shadow: 0 0 10px #000; }
+      #buttons { display: flex; gap: 8px; }
+      #buttons button { flex: 1; }
+      [hidden] { display: none !important; }
     </style>
   </head>
   <body>
     <div id="setup">
       <b>AtomSpace AR directions</b>
-      <label>Where do you want to go?<br /><select id="dest"></select></label>
-      <label>First line-up spot<br /><select id="start"></select></label>
-      <label>Second line-up spot (the further from the first, the better)<br /><select id="second"></select></label>
+      <div class="pick" id="destPick"></div>
+      <div class="pick" id="startPick"></div>
+      <div class="pick" id="secondPick"></div>
+      <canvas class="plan" id="setupPlan"></canvas>
+      <div class="legend">Green: where you're going. ① and ②: where to stand to line up (the further apart, the better).</div>
+      <div id="warn"></div>
       <button id="go">Start AR</button>
       <div id="status">Loading…</div>
     </div>
     <div id="overlay">
-      <div id="arrow" aria-hidden="true">⬆</div>
-      <div id="info" role="status"></div>
-      <button id="here">I'm here</button>
+      <div id="top">
+        <div class="pick" id="arPick"></div>
+        <canvas class="plan" id="arPlan"></canvas>
+      </div>
+      <div id="bottom">
+        <img id="photo" alt="" />
+        <div id="arrow" aria-hidden="true">⬆</div>
+        <div id="info" role="status"></div>
+        <div id="buttons">
+          <button id="here">I'm here</button>
+          <button id="again" hidden>Go somewhere else</button>
+          <button id="cancel" class="quiet" hidden>Cancel</button>
+          <button id="exit" class="quiet">Exit AR</button>
+        </div>
+      </div>
     </div>
     <script type="module" src="/ar-test.ts"></script>
   </body>

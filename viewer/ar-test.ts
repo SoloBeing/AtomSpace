@@ -1,10 +1,13 @@
 // Throwaway AR test (not part of the app): line up by standing on two POI view spots, then route from wherever the phone is.
 import * as THREE from 'three';
-import { loadScene, type Poi, type Vec3 } from './src/scene/loader';
+import { arrivalPhotoUrl, loadScene, type Poi, type Vec3 } from './src/scene/loader';
 import { Pathfinder, routeLength } from './src/nav/pathfinder';
 import { createRouteLine } from './src/nav/routeLine';
 import { createPins } from './src/poi/pins';
 import { NavmeshGuard } from './src/controls/navmeshGuard';
+import { createPoiSearch } from './src/poi/search';
+import { turnCue } from './src/nav/turnCue';
+import { formatDistance } from './src/ui/routeStatus';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = $('status');
@@ -12,13 +15,9 @@ const info = $('info');
 const sceneName = new URLSearchParams(location.search).get('scene') ?? 'clite-ma400';
 
 const bundle = await loadScene(sceneName);
-const pois = bundle.pois.filter((p) => p.view);
-for (const id of ['start', 'second', 'dest']) {
-  $<HTMLSelectElement>(id).innerHTML = pois.map((p, i) => `<option value="${i}">${p.name}</option>`).join('');
-}
+const pois = bundle.pois.filter((p) => p.view); // line-up spots need a standing point
 const supported = await navigator.xr?.isSessionSupported('immersive-ar').catch(() => false);
 status.textContent = supported ? '' : 'AR is not available here. Open this page in Chrome over https.';
-if (pois.length > 1) $<HTMLSelectElement>('dest').value = $<HTMLSelectElement>('second').value = '1';
 
 const guard = new NavmeshGuard(bundle.navmesh!, bundle.floor);
 const pathfinder = new Pathfinder(bundle.navmesh!, bundle.floor);
@@ -60,7 +59,7 @@ ctx.fillStyle = fade;
 ctx.fillRect(0, 0, 64, 64);
 const haloTexture = new THREE.CanvasTexture(halo);
 const balls = bundle.pois.map((p) => {
-  const ball = new THREE.Mesh(pinGeometry, new THREE.MeshBasicMaterial({ color: 0xffaa00 }));
+  const ball = new THREE.Mesh(pinGeometry, new THREE.MeshBasicMaterial({ color: 0xffaa00, transparent: true }));
   const glow = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: haloTexture, color: 0xffaa00, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
   );
@@ -79,16 +78,148 @@ const balls = bundle.pois.map((p) => {
   return { id: p.id, ball, glow };
 });
 
-let start: Poi;
-let second: Poi;
+let start: Poi = pois[0];
+let second: Poi = pois[Math.min(1, pois.length - 1)];
 let first: THREE.Vector3 | null = null; // where the phone was on the first spot
 let note = ''; // why the last tap was refused, or how well the two spots matched
-let dest: Poi;
+let dest: Poi | null = pois[Math.min(1, pois.length - 1)] ?? null;
 let path: Vec3[] | null = null;
 let lastRoute = 0;
 let floorY = Infinity; // lowest flat surface seen this session: the real floor, not the phone's guess
 let hitSource: XRHitTestSource | null = null;
 const yaw = (x: number, z: number) => Math.atan2(x, z);
+const LABEL_NEAR_M = 8; // other places' names show only this close, so the view isn't a wall of labels
+const GREEN = '#5cf082';
+const AMBER = '#ffaa00';
+
+// Labels from createPins: which place each belongs to, to show only the destination's and nearby ones.
+const labels: THREE.Sprite[] = [];
+anchor.traverse((o) => {
+  if (o instanceof THREE.Sprite && o.userData.poi) labels.push(o);
+});
+
+/** The destination stands out: big and green. The rest are small and dimmed. Null clears the route. */
+function setDest(poi: Poi | null) {
+  dest = poi;
+  path = null;
+  route.clear();
+  lastRoute = 0;
+  for (const { id, ball, glow } of balls) {
+    const on = id === poi?.id;
+    ball.material.color.set(on ? GREEN : AMBER);
+    glow.material.color.set(on ? GREEN : AMBER);
+    ball.material.opacity = on ? 1 : 0.6;
+    ball.scale.setScalar(on ? 2 : 0.7);
+  }
+  drawSetupPlan();
+}
+
+/** A search box over `list`; tapping it with nothing typed lists every place (the fallback if typing is awkward). */
+function pickField(host: HTMLElement, label: string, list: Poi[], onPick: (poi: Poi) => void) {
+  const search = createPoiSearch(list);
+  const wrap = document.createElement('label');
+  wrap.textContent = label;
+  const input = document.createElement('input');
+  input.type = 'search';
+  input.autocomplete = 'off';
+  input.placeholder = 'Type to search';
+  const results = document.createElement('ul');
+  wrap.append(input);
+  host.append(wrap, results);
+  const show = (items: Poi[]) =>
+    results.replaceChildren(
+      ...items.map((poi) => {
+        const item = document.createElement('li');
+        item.textContent = poi.name;
+        // pointerdown, not click: the input's blur would clear the list first.
+        item.addEventListener('pointerdown', (event) => {
+          event.preventDefault();
+          input.value = poi.name;
+          results.replaceChildren();
+          input.blur();
+          onPick(poi);
+        });
+        return item;
+      }),
+    );
+  input.addEventListener('focus', () => {
+    input.select();
+    show(list);
+  });
+  input.addEventListener('input', () => show(input.value.trim() ? search(input.value) : list));
+  input.addEventListener('blur', () => results.replaceChildren());
+  return {
+    input,
+    set(poi: Poi | null) {
+      input.value = poi?.name ?? '';
+    },
+  };
+}
+
+// The room from above (topview.png), with marks on it: in setup and, small, in AR.
+const plan = new Image();
+const topview = bundle.manifest.topview;
+const bounds = topview?.bounds_xz ?? planBounds();
+if (topview) {
+  plan.onload = () => drawSetupPlan();
+  plan.src = `${bundle.baseUrl}/${topview.file}`;
+}
+function planBounds(): [number, number, number, number] {
+  const xs = bundle.navmesh!.vertices.map((v) => v[0]);
+  const zs = bundle.navmesh!.vertices.map((v) => v[2]);
+  return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+}
+type Mark = { x: number; z: number; color: string; text?: string };
+function drawPlan(canvas: HTMLCanvasElement, cssWidth: number, marks: Mark[]) {
+  const [x0, z0, x1, z1] = bounds;
+  const s = cssWidth / (x1 - x0);
+  const ratio = window.devicePixelRatio || 1;
+  const [w, h] = [cssWidth, (z1 - z0) * s];
+  if (canvas.width !== Math.round(w * ratio)) {
+    canvas.width = Math.round(w * ratio);
+    canvas.height = Math.round(h * ratio);
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+  }
+  const c = canvas.getContext('2d')!;
+  c.setTransform(ratio, 0, 0, ratio, 0, 0);
+  c.clearRect(0, 0, w, h);
+  if (plan.complete && plan.naturalWidth > 0) c.drawImage(plan, 0, 0, w, h);
+  const r = Math.max(5, cssWidth / 30);
+  for (const m of marks) {
+    const [px, py] = [(m.x - x0) * s, (m.z - z0) * s];
+    c.fillStyle = m.color;
+    c.strokeStyle = '#000';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.arc(px, py, r, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    if (m.text) {
+      c.fillStyle = '#000';
+      c.font = `bold ${Math.round(r * 1.4)}px system-ui`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(m.text, px, py + 1);
+    }
+  }
+}
+const spotMark = (poi: Poi, text: string, color = '#fff'): Mark => ({ x: poi.view!.position[0], z: poi.view!.position[2], color, text });
+const destMark = (): Mark[] => (dest ? [{ x: dest.position[0], z: dest.position[2], color: GREEN }] : []);
+function drawSetupPlan() {
+  drawPlan($('setupPlan'), Math.min(window.innerWidth - 32, 480), [...destMark(), spotMark(start, '1'), spotMark(second, '2')]);
+  const apart = Math.hypot(start.view!.position[0] - second.view!.position[0], start.view!.position[2] - second.view!.position[2]);
+  $('warn').textContent = apart < 1 ? 'Pick two line-up spots at least 1 m apart.' : '';
+}
+
+const destField = pickField($('destPick'), 'Where do you want to go?', bundle.pois, setDest);
+const startField = pickField($('startPick'), '① First line-up spot', pois, (p) => ((start = p), drawSetupPlan()));
+const secondField = pickField($('secondPick'), '② Second line-up spot', pois, (p) => ((second = p), drawSetupPlan()));
+const arField = pickField($('arPick'), 'Where to?', bundle.pois, setDest);
+destField.set(dest);
+startField.set(start);
+secondField.set(second);
+setDest(dest);
 
 // Two taps on two known spots: direction and size come from where you stood, not from how you held the phone.
 $('here').onclick = () => {
@@ -97,6 +228,7 @@ $('here').onclick = () => {
     anchor.visible = false; // realign: start over at the first spot
     first = null;
     route.clear();
+    path = null;
     note = '';
     return;
   }
@@ -128,30 +260,22 @@ $('here').onclick = () => {
 };
 
 $('go').onclick = async () => {
-  start = pois[+$<HTMLSelectElement>('start').value];
-  second = pois[+$<HTMLSelectElement>('second').value];
-  const [a, b] = [start.view!.position, second.view!.position];
-  if (Math.hypot(a[0] - b[0], a[2] - b[2]) < 1) {
-    return void (status.textContent = 'Pick two line-up spots at least 1 m apart.');
-  }
+  if ($('warn').textContent) return;
   first = null;
   note = '';
-  dest = pois[+$<HTMLSelectElement>('dest').value];
-  for (const { id, ball, glow } of balls) {
-    glow.material.color.set(id === dest.id ? 0x5cf082 : 0xffaa00);
-    ball.material.color.set(id === dest.id ? 0x5cf082 : 0xffaa00);
-    ball.scale.setScalar(id === dest.id ? 2 : 1);
-  }
-  path = null;
   anchor.visible = false;
-  route.clear();
+  setDest(dest);
+  arField.set(dest);
   const session = await navigator.xr!.requestSession('immersive-ar', {
     requiredFeatures: ['local-floor'],
     optionalFeatures: ['dom-overlay', 'hit-test'],
     domOverlay: { root: $('overlay') },
   } as XRSessionInit);
   $('overlay').style.display = 'flex';
-  session.addEventListener('end', () => ($('overlay').style.display = 'none'));
+  session.addEventListener('end', () => {
+    $('overlay').style.display = 'none';
+    destField.set(dest); // a destination picked in AR is the one set up next time
+  });
   await renderer.xr.setSession(session);
   floorY = Infinity;
   hitSource = null;
@@ -160,22 +284,68 @@ $('go').onclick = async () => {
   const offsetRay = new XRRay({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: -1 });
   hitSource = (await session.requestHitTestSource?.({ space, offsetRay })?.catch(() => undefined)) ?? null;
 };
+$('exit').onclick = () => void renderer.xr.getSession()?.end();
+$('cancel').onclick = () => {
+  setDest(null);
+  arField.set(null);
+};
+$('again').onclick = () => {
+  setDest(null);
+  arField.set(null);
+  arField.input.focus();
+};
 
-/** Every half second: route from where the phone is now, then point the arrow at the next bit of it. */
+/** The door photo for a line-up spot, if we have one (only doorways do). */
+function showPhoto(poi: Poi | null) {
+  const img = $<HTMLImageElement>('photo');
+  if (!poi) return void (img.style.display = 'none');
+  const url = arrivalPhotoUrl(sceneName, poi.id);
+  if (img.dataset.for !== poi.id) {
+    img.dataset.for = poi.id;
+    img.style.display = 'none';
+    img.onload = () => (img.style.display = 'block');
+    img.onerror = () => (img.style.display = 'none');
+    img.src = url;
+  }
+}
+
+/** Every frame: line-up steps, or (lined up) the route from where the phone is, the arrow and the next turn. */
 function guide(now: number) {
   const arrow = $('arrow');
-  $('here').textContent = anchor.visible ? 'Line looks off? Line up again' : "I'm here";
+  const cam = renderer.xr.getCamera();
+  const phone = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+  $('here').textContent = anchor.visible ? 'Line up again' : "I'm here";
   if (!anchor.visible) {
     arrow.style.display = 'none';
-    const step = first
-      ? `Step 2 of 2: walk to the "${second.name}" spot, then tap "I'm here".`
-      : `Step 1 of 2: stand on the "${start.name}" spot, then tap "I'm here".`;
+    $('cancel').hidden = $('again').hidden = true;
+    const spot = first ? second : start;
+    const blink = Math.sin(now / 200) > 0 ? GREEN : '#fff';
+    drawPlan($('arPlan'), 120, [...destMark(), spotMark(start, '1', first ? '#888' : blink), ...(first ? [spotMark(second, '2', blink)] : [])]);
+    showPhoto(spot);
+    let step = first
+      ? `Step 2 of 2: walk to "${second.name}" (② on the map), then tap "I'm here".`
+      : `Step 1 of 2: stand on "${start.name}" (① on the map), then tap "I'm here".`;
+    if (first) {
+      const mapped = Math.hypot(second.view!.position[0] - start.view!.position[0], second.view!.position[2] - start.view!.position[2]);
+      step += `\nWalked ${formatDistance(Math.hypot(phone.x - first.x, phone.z - first.z))} of about ${formatDistance(mapped)}`;
+    }
     info.textContent = note ? `${step}\n${note}` : step;
     return;
   }
-  const cam = renderer.xr.getCamera();
-  const phone = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+  showPhoto(null);
   const here = anchor.worldToLocal(phone.clone());
+  const scale = anchor.scale.x;
+  drawPlan($('arPlan'), 120, [...destMark(), { x: here.x, z: here.z, color: '#4af' }]);
+  for (const label of labels) {
+    const poi = label.userData.poi as Poi;
+    label.visible = poi.id === dest?.id || Math.hypot(poi.position[0] - here.x, poi.position[2] - here.z) * scale < LABEL_NEAR_M;
+  }
+  if (!dest) {
+    arrow.style.display = 'none';
+    $('cancel').hidden = $('again').hidden = true;
+    info.textContent = 'Lined up. Search for a place above.';
+    return;
+  }
   const goal = onFloor(dest.position[0], dest.position[2]);
   if (now - lastRoute > 500) {
     lastRoute = now;
@@ -184,9 +354,11 @@ function guide(now: number) {
   }
   const arrived = Math.hypot(here.x - goal[0], here.z - goal[2]) < 1;
   arrow.style.display = path && !arrived ? 'block' : 'none';
+  $('again').hidden = !arrived;
+  $('cancel').hidden = arrived;
   if (arrived) return void (info.textContent = `You've arrived: ${dest.name}`);
   if (!path) return void (info.textContent = `No walking route to ${dest.name} from here`);
-  info.textContent = `Follow the arrow to ${dest.name}\n${(routeLength(path) * anchor.scale.x).toFixed(1)} m · ${note}`;
+  info.textContent = `${turnCue(path, scale)}\nto ${dest.name} · ${formatDistance(routeLength(path) * scale)}${note ? ` · ${note}` : ''}`;
   const next = path.find(([x, , z]) => Math.hypot(x - here.x, z - here.z) > 0.6) ?? goal;
   const to = anchor.localToWorld(new THREE.Vector3(...next)).sub(phone);
   const ahead = cam.getWorldDirection(new THREE.Vector3());
